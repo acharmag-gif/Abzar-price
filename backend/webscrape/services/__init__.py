@@ -1,0 +1,2 @@
+from .wordpress_dynamic_service import scrape_wordpress
+from .torob_service import scrape_torob

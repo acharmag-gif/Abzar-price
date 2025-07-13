@@ -1,0 +1,9 @@
+Django>=4.2
+psycopg2-binary
+requests
+selenium
+beautifulsoup4
+gunicorn
+chromedriver-autoinstaller
+djangorestframework
+django-cors-headers
