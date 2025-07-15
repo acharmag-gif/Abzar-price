@@ -26,7 +26,7 @@ SECRET_KEY = 'django-insecure-vuac16&gcj91t_@+!@#&sa+w_c&y5xwnu@q^@3-m55^9+dt(xp
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['*']
 
 
 # Application definition
@@ -134,4 +134,4 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-AUTH_USER_MODEL = 'webscrape.User'
+AUTH_USER_MODEL = 'auth.User'

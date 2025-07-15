@@ -7,3 +7,4 @@ gunicorn
 chromedriver-autoinstaller
 djangorestframework
 django-cors-headers
+woocommerce
