@@ -1,2 +1,1 @@
 from .torob_service import scrape_torob
-from .woo_service import get_products_from_woocommerce
