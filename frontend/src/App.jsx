@@ -1,8 +1,8 @@
-import { useRoutes } from "react-router-dom";
-import routes from "./routes/routes.JSX";
+// src/App.jsx
+import { RouterProvider } from "react-router-dom";
+import router from "./router/router";
 
 
 export default function App() {
-  const element = useRoutes(routes);
-  return element;
+  return <RouterProvider router={router} />;
 }
