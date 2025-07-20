@@ -5,8 +5,8 @@ import InputField from "./InputField.JSX";
 export default function ProductEditModal({ product, onClose }) {
   const [formData, setFormData] = useState({
     name: "",
-    price: "",
     regular_price: "",
+    sale_price: "",
     stock_status: "instock",
     stock_quantity: "",
     status: "publish",
@@ -17,71 +17,79 @@ export default function ProductEditModal({ product, onClose }) {
 
   useEffect(() => {
     if (product) {
-      console.log("Received product object:", product); // ← اضافه کن
-      const initialForm = {
+      setFormData({
         name: product.name || "",
-        price: product.price !== null ? product.price.toString() : "",
-        regular_price:
-          product.regular_price !== null
-            ? product.regular_price.toString()
-            : "",
+        regular_price: product.regular_price?.toString() || "",
+        sale_price: product.sale_price?.toString() || "",
         stock_status: product.stock_status || "instock",
-        stock_quantity:
-          product.stock_quantity !== null
-            ? product.stock_quantity.toString()
-            : "",
+        stock_quantity: product.stock_quantity?.toString() || "",
         status: product.status || "publish",
-      };
-      console.log("Initialized formData:", initialForm); // ← اضافه کن
-      setFormData(initialForm);
+      });
     }
   }, [product]);
 
   const handleChange = (e) => {
-    const { name, value ,  } = e.target;
-
+    const { name, value } = e.target;
     setFormData((prev) => ({
       ...prev,
       [name]: value,
-      ...(name === "stock_status" &&
-        value === "outofstock" && { stock_quantity: "0" }),
+      ...(name === "stock_status" && value === "outofstock"
+        ? { stock_quantity: "0" }
+        : {}),
     }));
+  };
+
+  const validateForm = () => {
+    if (!formData.regular_price || isNaN(parseFloat(formData.regular_price))) {
+      setError("قیمت اصلی باید یک عدد معتبر باشد.");
+      return false;
+    }
+    if (formData.sale_price && isNaN(parseFloat(formData.sale_price))) {
+      setError("قیمت فروش باید یک عدد معتبر باشد.");
+      return false;
+    }
+    if (formData.stock_quantity && isNaN(parseInt(formData.stock_quantity))) {
+      setError("تعداد موجودی باید یک عدد صحیح باشد.");
+      return false;
+    }
+    return true;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!validateForm()) return;
+
     setLoading(true);
     setError("");
 
     try {
-      const payload = {
-        name: formData.name,
-        price: parseInt(formData.price) || 0,
-        regular_price: parseInt(formData.regular_price) || 0,
-        stock_status: formData.stock_status,
-        stock_quantity:
-          formData.stock_status === "outofstock"
-            ? 0
-            : parseInt(formData.stock_quantity) || 0,
-        status: formData.status,
-      };
-
-      await axios.put(
-        `http://localhost:8000/api/products-update/${product.id}/`,
-        payload,
-        {
-          headers: { "Content-Type": "application/json" },
-        }
+      const form = new FormData();
+      form.append("name", formData.name);
+      form.append("regular_price", formData.regular_price);
+      form.append("sale_price", formData.sale_price || "");
+      form.append("stock_status", formData.stock_status);
+      form.append(
+        "stock_quantity",
+        formData.stock_status === "outofstock"
+          ? "0"
+          : formData.stock_quantity || "0"
       );
+      form.append("status", formData.status);
 
       await axios.put(
-        `http://localhost:8000/api/sync-woocommerce-products/${product.id}/`
+        `http://localhost:8000/api/products/${product.id}/update-sync/`,
+        form,
+        {
+          headers: {
+            "Authorization": "Bearer your_token_here", // ← این رو با توکن واقعی جایگزین کن
+          },
+        }
       );
 
       onClose();
     } catch (err) {
       const serverError = err.response?.data || err.message;
-      console.error("API error:", serverError);
+      console.error("API Error:", serverError);
       setError("خطا در ذخیره‌سازی محصول: " + JSON.stringify(serverError));
     } finally {
       setLoading(false);
@@ -107,15 +115,15 @@ export default function ProductEditModal({ product, onClose }) {
             disabled
           />
           <InputField
-            label="قیمت فروش"
-            name="price"
-            value={formData.price}
+            label="قیمت اصلی"
+            name="regular_price"
+            value={formData.regular_price}
             onChange={handleChange}
           />
           <InputField
-            label="قیمت لیست"
-            name="regular_price"
-            value={formData.regular_price}
+            label="قیمت فروش (اختیاری)"
+            name="sale_price"
+            value={formData.sale_price}
             onChange={handleChange}
           />
           <div>
@@ -143,7 +151,8 @@ export default function ProductEditModal({ product, onClose }) {
           <div className="flex justify-end gap-2 pt-4">
             <button
               type="submit"
-              className={`btn btn-primary ${loading && "loading"}`}
+              className={`btn btn-primary ${loading ? "loading" : ""}`}
+              disabled={loading}
             >
               {loading ? "در حال ذخیره..." : "ذخیره"}
             </button>

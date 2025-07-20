@@ -2,12 +2,9 @@ import React from "react";
 
 function InputField({ label, name, value, onChange, disabled = false }) {
   return (
-    <div className="mb-4">
-      <label className="block text-sm font-medium mb-1" htmlFor={name}>
-        {label}
-      </label>
+    <div>
+      <label className="block text-sm font-medium mb-1">{label}</label>
       <input
-        id={name}
         type="text"
         name={name}
         value={value}

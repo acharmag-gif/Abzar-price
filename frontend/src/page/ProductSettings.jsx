@@ -61,7 +61,17 @@ export default function ProductSettings() {
   return (
     <>
       {error && <div className="text-red-500">{error}</div>}
-
+      <div className="w-full flex justify-center items-center pt-10">
+        <div className="w-7/8 h-40 bg-white rounded-3xl shadow-md">
+          <input
+            type="text"
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="جستجو..."
+            className="hidden sm:block bg-gray-100 rounded-md py-2 px-4 outline-none placeholder-gray-500 focus:ring-2 focus:ring-blue-400 transition
+          w-48 md:w-80"
+          />
+        </div>
+      </div>
       <div ref={contentRef} className="overflow-y-auto h-[80vh] no-scrollbar">
         <ProductTable products={products} onEdit={openModal} />
       </div>

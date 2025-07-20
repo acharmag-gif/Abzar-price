@@ -83,7 +83,7 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
         model = Product
         fields = [
             "name",
-            "price",
+            "sale_price",
             "regular_price",
             "stock_status",
             "stock_quantity",
