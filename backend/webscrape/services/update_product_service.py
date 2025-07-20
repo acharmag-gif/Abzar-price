@@ -1,6 +1,7 @@
 # services/product_service.py
 from ..models.product_models import Product
 
+
 def update_product(product: Product, data: dict) -> Product:
     """
     آپدیت فیلدهای مجاز محصول با داده‌های ورودی
@@ -10,6 +11,7 @@ def update_product(product: Product, data: dict) -> Product:
         "price",
         "regular_price",
         "stock_status",
+        "stock_quantity",
         "image_url",
         "status",
     ]
@@ -18,7 +20,5 @@ def update_product(product: Product, data: dict) -> Product:
         if field in data:
             setattr(product, field, data[field])
     product.save()
+
     return product
-
-
-

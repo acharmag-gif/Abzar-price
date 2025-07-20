@@ -1,4 +1,3 @@
-# services/woo_service.py
 from decimal import Decimal
 from ..models.product_models import Product, Category, Brand, Tag, ProductPriceHistory
 from ..models.offer_models import Offer
@@ -44,6 +43,10 @@ def product_has_changes(product, data):
         return True
     if product.stock_status != data.get('stock_status', ''):
         return True
+    # مدیریت stock_quantity با بررسی null
+    stock_quantity = data.get('stock_quantity') if data.get('stock_quantity') is not None else 0
+    if product.stock_quantity != stock_quantity:
+        return True
     image_url = data.get('images', [{}])[0].get('src', '') if data.get('images') else ''
     if product.image_url != image_url:
         return True
@@ -65,6 +68,8 @@ def save_product(product_data):
             product.price = parse_price(product_data.get('price'))
             product.regular_price = parse_price(product_data.get('regular_price'))
             product.stock_status = product_data.get('stock_status', '')
+            # مدیریت stock_quantity برای جلوگیری از null
+            product.stock_quantity = product_data.get('stock_quantity') if product_data.get('stock_quantity') is not None else 0
             product.image_url = product_data.get('images', [{}])[0].get('src', '') if product_data.get('images') else ''
             product.status = product_data.get('status')
             product.save()
@@ -89,6 +94,7 @@ def save_product(product_data):
             price=parse_price(product_data.get('price')),
             regular_price=parse_price(product_data.get('regular_price')),
             stock_status=product_data.get('stock_status', ''),
+            stock_quantity=product_data.get('stock_quantity') if product_data.get('stock_quantity') is not None else 0,
             image_url=product_data.get('images', [{}])[0].get('src', '') if product_data.get('images') else '',
             status=product_data.get('status'),
         )

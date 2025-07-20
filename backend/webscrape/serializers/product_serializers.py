@@ -43,6 +43,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "price",
             "regular_price",
             "stock_status",
+            "stock_quantity",
             "categories",
             "brands",
             "tags",
@@ -51,16 +52,42 @@ class ProductSerializer(serializers.ModelSerializer):
             "price_history",
         ]
 
+    categories = CategorySerializer(many=True)
+    brands = BrandSerializer(many=True)
+    tags = TagSerializer(many=True)
+    price_history = ProductPriceHistorySerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Product
+        fields = [
+            "id",
+            "name",
+            "permalink",
+            "type",
+            "sku",
+            "price",
+            "regular_price",
+            "categories",
+            "brands",
+            "tags",
+            "image_url",
+            "status",
+            "price_history",
+            "stock_quantity",
+            "stock_status",
+        ]
+
 
 class ProductUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
-        # فقط فیلدهایی که اجازه داری آپدیت بشه
         fields = [
             "name",
             "price",
             "regular_price",
             "stock_status",
+            "stock_quantity",
             "image_url",
             "status",
         ]
+

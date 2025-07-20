@@ -1,4 +1,3 @@
-# models/product_models.py
 from django.db import models
 
 class Category(models.Model):
@@ -30,7 +29,8 @@ class Product(models.Model):
     sku = models.CharField(max_length=255, blank=True, null=True)
     price = models.DecimalField(max_digits=20, decimal_places=0)
     regular_price = models.DecimalField(max_digits=20, decimal_places=0)
-    stock_status = models.CharField(max_length=100)
+    stock_quantity = models.IntegerField(default=0)
+    stock_status = models.CharField(max_length=100, blank=True, null=True)
     categories = models.ManyToManyField(Category, blank=True)
     brands = models.ManyToManyField(Brand, blank=True)
     tags = models.ManyToManyField(Tag, blank=True)
@@ -50,4 +50,3 @@ class ProductPriceHistory(models.Model):
 
     def __str__(self):
         return f"{self.product.name} - {self.price} at {self.recorded_at}"
-    

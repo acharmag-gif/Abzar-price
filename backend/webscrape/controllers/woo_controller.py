@@ -13,8 +13,8 @@ class WooCommerceSyncAPIView(APIView):
     def get(self, request):
         url = "https://abzarfani.com/wp-json/wc/v3/products"
         params = {
-            "consumer_key": "ck_47265a76b6d8aefae96bddc65254223fdb431074",
-            "consumer_secret": "cs_842350296992246fe2305115e177dc69139e1651",
+            "consumer_key": "cs_13e6c86c86af0ae010592afa5a54c0ce976e4061",
+            "consumer_secret": "cs_13e6c86c86af0ae010592afa5a54c0ce976e4061",
             "per_page": 100,
             "page": 1
         }
