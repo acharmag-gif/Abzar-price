@@ -12,15 +12,15 @@ def get_filtered_products_controller(request):
         "min_price": request.GET.get("min_price"),
         "max_price": request.GET.get("max_price"),
         "in_stock": request.GET.get("in_stock"),
+        "search": request.GET.get("search"),
     }
 
     products_qs = filter_products(filters)
 
     paginator = PageNumberPagination()
-    paginator.page_size = 20  # تعداد محصولات در هر صفحه
+    paginator.page_size = 20  # تعداد در هر صفحه
 
     result_page = paginator.paginate_queryset(products_qs, request)
-
     serializer = ProductSerializer(result_page, many=True)
 
     return paginator.get_paginated_response(serializer.data)

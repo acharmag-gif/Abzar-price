@@ -1,27 +1,37 @@
+from django.db.models import Q
 from ..models.product_models import Product
 
 def filter_products(filters):
-    qs = Product.objects.prefetch_related("categories", "brands", "tags", "price_history").order_by('id')
-
-    if filters.get("category"):
-        qs = qs.filter(categories__slug=filters["category"])
+    queryset = Product.objects.all()
 
     if filters.get("brand"):
-        qs = qs.filter(brands__slug=filters["brand"])
+        queryset = queryset.filter(brands__slug=filters["brand"])
+
+    if filters.get("category"):
+        queryset = queryset.filter(categories__slug=filters["category"])
 
     if filters.get("min_price"):
-        try:
-            qs = qs.filter(price__gte=float(filters["min_price"]))
-        except ValueError:
-            pass
+        queryset = queryset.filter(price__gte=filters["min_price"])
 
     if filters.get("max_price"):
-        try:
-            qs = qs.filter(price__lte=float(filters["max_price"]))
-        except ValueError:
-            pass
+        queryset = queryset.filter(price__lte=filters["max_price"])
 
     if filters.get("in_stock") == "true":
-        qs = qs.filter(stock_status="instock")
+        queryset = queryset.filter(stock_quantity__gt=0)
 
-    return qs
+    if filters.get("search"):
+        search = filters["search"].strip()
+        if search:
+            words = search.split()
+            query = Q()
+            for word in words:
+                word_query = (
+                    Q(name__icontains=word) |
+                    Q(brands__name__icontains=word) |
+                    Q(categories__name__icontains=word) |
+                    Q(tags__name__icontains=word)
+                )
+                query &= word_query
+            queryset = queryset.filter(query).distinct()
+
+    return queryset.order_by("-id")

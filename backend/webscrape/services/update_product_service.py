@@ -13,7 +13,7 @@ def product_to_woocommerce_data(product):
     data = {
         "name": product.name,
         "regular_price": f"{product.regular_price:.2f}",
-        "sale_price": f"{product.sale_price:.2f}" if product.sale_price else "",
+        "sale_price": f"{product.price:.2f}" if product.sale_price else "",
         "stock_status": product.stock_status if product.stock_status else "instock",
         "stock_quantity": (
             product.stock_quantity if product.stock_quantity is not None else 0

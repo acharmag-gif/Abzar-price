@@ -11,18 +11,27 @@ export default function ProductEditModal({ product, onClose }) {
     stock_quantity: "",
     status: "publish",
   });
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (product) {
+      const stockStatus = product.stock_status || "instock";
       setFormData({
         name: product.name || "",
-        regular_price: product.regular_price?.toString() || "",
-        sale_price: product.sale_price?.toString() || "",
-        stock_status: product.stock_status || "instock",
-        stock_quantity: product.stock_quantity?.toString() || "",
+        regular_price:
+          product.regular_price !== null && product.regular_price !== undefined
+            ? product.regular_price.toString()
+            : "",
+        sale_price:
+          product.sale_price !== null && product.sale_price !== undefined
+            ? product.sale_price.toString()
+            : product.price?.toString() || "",
+        stock_status: stockStatus,
+        stock_quantity:
+          stockStatus === "outofstock"
+            ? "0"
+            : product.stock_quantity?.toString() || "1",
         status: product.status || "publish",
       });
     }
@@ -33,23 +42,41 @@ export default function ProductEditModal({ product, onClose }) {
     setFormData((prev) => ({
       ...prev,
       [name]: value,
-      ...(name === "stock_status" && value === "outofstock"
-        ? { stock_quantity: "0" }
+      ...(name === "stock_status"
+        ? {
+            stock_quantity: value === "outofstock" ? "0" : "1",
+          }
         : {}),
     }));
   };
 
   const validateForm = () => {
-    if (!formData.regular_price || isNaN(parseFloat(formData.regular_price))) {
-      setError("قیمت اصلی باید یک عدد معتبر باشد.");
+    if (!formData.name) {
+      setError("نام محصول الزامی است.");
       return false;
     }
-    if (formData.sale_price && isNaN(parseFloat(formData.sale_price))) {
-      setError("قیمت فروش باید یک عدد معتبر باشد.");
+    if (
+      !formData.regular_price ||
+      isNaN(parseFloat(formData.regular_price)) ||
+      parseFloat(formData.regular_price) < 0
+    ) {
+      setError("قیمت اصلی باید یک عدد مثبت باشد.");
       return false;
     }
-    if (formData.stock_quantity && isNaN(parseInt(formData.stock_quantity))) {
-      setError("تعداد موجودی باید یک عدد صحیح باشد.");
+    if (
+      formData.sale_price &&
+      (isNaN(parseFloat(formData.sale_price)) ||
+        parseFloat(formData.sale_price) < 0)
+    ) {
+      setError("قیمت فروش باید یک عدد مثبت یا خالی باشد.");
+      return false;
+    }
+    if (
+      formData.stock_quantity &&
+      (isNaN(parseInt(formData.stock_quantity)) ||
+        parseInt(formData.stock_quantity) < 0)
+    ) {
+      setError("تعداد موجودی باید یک عدد صحیح مثبت یا خالی باشد.");
       return false;
     }
     return true;
@@ -80,17 +107,14 @@ export default function ProductEditModal({ product, onClose }) {
         `http://localhost:8000/api/products/${product.id}/update-sync/`,
         form,
         {
-          headers: {
-            "Authorization": "Bearer your_token_here", // ← این رو با توکن واقعی جایگزین کن
-          },
+          headers: { Authorization: "Bearer your_token_here" },
         }
       );
-
       onClose();
     } catch (err) {
-      const serverError = err.response?.data || err.message;
-      console.error("API Error:", serverError);
-      setError("خطا در ذخیره‌سازی محصول: " + JSON.stringify(serverError));
+      setError(
+        "خطا در ذخیره‌سازی محصول: " + (err.response?.data || err.message)
+      );
     } finally {
       setLoading(false);
     }
@@ -106,7 +130,6 @@ export default function ProductEditModal({ product, onClose }) {
     >
       <div className="bg-white p-6 rounded-xl w-full max-w-md shadow-lg">
         <h2 className="text-lg font-semibold mb-4">ویرایش محصول</h2>
-
         <form onSubmit={handleSubmit} className="space-y-4">
           <InputField
             label="نام محصول"
@@ -115,15 +138,15 @@ export default function ProductEditModal({ product, onClose }) {
             disabled
           />
           <InputField
-            label="قیمت اصلی"
-            name="regular_price"
-            value={formData.regular_price}
+            label="قیمت فروش"
+            name="sale_price"
+            value={formData.sale_price}
             onChange={handleChange}
           />
           <InputField
-            label="قیمت فروش (اختیاری)"
-            name="sale_price"
-            value={formData.sale_price}
+            label="قیمت عادی"
+            name="regular_price"
+            value={formData.regular_price}
             onChange={handleChange}
           />
           <div>

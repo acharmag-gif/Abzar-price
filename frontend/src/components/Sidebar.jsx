@@ -1,6 +1,13 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Gauge, ShoppingCart, Users, Settings, Menu, ChevronDown } from "lucide-react";
+import {
+  Gauge,
+  ShoppingCart,
+  Users,
+  Settings,
+  Menu,
+  ChevronDown,
+} from "lucide-react";
 
 const navItems = [
   { label: "داشبورد", href: "/", icon: Gauge },
@@ -8,10 +15,6 @@ const navItems = [
     label: "محصولات",
     icon: ShoppingCart,
     href: "/products",
-    children: [
-      { label: "قیمت گذاری", href: "/products/settings" },
-      { label: "تاریخچه قیمت", href: "/products/history" },
-    ],
   },
   { label: "کاربران", href: "/users", icon: Users },
   { label: "تنظیمات", href: "/settings", icon: Settings },
