@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { formatPrice } from "../utils/formatPrice";
 import axios from "axios";
 
 function ProductDetail() {
@@ -16,9 +17,11 @@ function ProductDetail() {
         setLoading(true);
         setError("");
 
-        const response = await axios.get(`http://localhost:8000/api/products/${id}/`);
+        const response = await axios.get(
+          `http://localhost:8000/api/products/${id}/`
+        );
         setProduct(response.data);
-        console.log(response.data)
+        console.log(response.data);
       } catch (err) {
         setError("خطا در دریافت اطلاعات محصول.");
       } finally {
@@ -34,11 +37,14 @@ function ProductDetail() {
   if (!product) return <div>محصولی یافت نشد.</div>;
 
   return (
-    <div>
-      <h1>{product.name}</h1>
-      <p>قیمت: {product.regular_price}</p>
-      <p>موجودی: {product.stock_quantity}</p>
-      {/* بقیه اطلاعات محصول */}
+    <div className="w-full flex flex-initial gap-4 justify-center pt-8">
+      <div className="w-4/7 h-80 rounded-3xl shadow-sm">
+        <h2>{product.name}</h2>
+        <span>{formatPrice(product.regular_price)} تومان</span>
+        <span>{formatPrice(product.price)} تومان</span>
+
+      </div>
+      <div className="w-2/5 h-80 rounded-3xl shadow-sm"></div>
     </div>
   );
 }
