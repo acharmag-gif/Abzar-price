@@ -8,3 +8,4 @@ chromedriver-autoinstaller
 djangorestframework
 django-cors-headers
 woocommerce
+jdatetime

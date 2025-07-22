@@ -1,26 +1,33 @@
+# serializers/product_serializers.py
+
 from rest_framework import serializers
 from ..models.product_models import Product, Category, Brand, Tag, ProductPriceHistory
 from .offer_serializers import OfferSerializer
+
 
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
         fields = ["id", "name", "slug"]
 
+
 class BrandSerializer(serializers.ModelSerializer):
     class Meta:
         model = Brand
         fields = ["id", "name", "slug"]
+
 
 class TagSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tag
         fields = ["id", "name", "slug"]
 
+
 class ProductPriceHistorySerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductPriceHistory
         fields = ["price", "recorded_at"]
+
 
 class ProductSerializer(serializers.ModelSerializer):
     categories = CategorySerializer(many=True)
@@ -49,6 +56,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "stock_status",
             "offers",
         ]
+
 
 class ProductUpdateSerializer(serializers.ModelSerializer):
     class Meta:

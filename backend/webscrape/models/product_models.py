@@ -1,5 +1,6 @@
-from django.db import models
+# models/product_models.py
 
+from django.db import models
 
 class Category(models.Model):
     name = models.CharField(max_length=300)
@@ -23,10 +24,6 @@ class Tag(models.Model):
 
     def __str__(self):
         return self.name
-
-
-class Meta:
-    indexes = [models.Index(fields=["product", "created_at"])]
 
 
 class Product(models.Model):
@@ -61,6 +58,7 @@ class ProductPriceHistory(models.Model):
 
     class Meta:
         ordering = ["-recorded_at"]
+        indexes = [models.Index(fields=["product", "recorded_at"])]  # اصلاح فیلد تاریخ
 
     def __str__(self):
         return f"{self.product.name} - {self.price} at {self.recorded_at}"

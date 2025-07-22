@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import InputField from "./InputField.JSX";
+import InputField from "./microComponnet/InputField";
 
 export default function ProductEditModal({ product, onClose }) {
   const [formData, setFormData] = useState({
@@ -138,15 +138,15 @@ export default function ProductEditModal({ product, onClose }) {
             disabled
           />
           <InputField
-            label="قیمت فروش"
-            name="sale_price"
-            value={formData.sale_price}
-            onChange={handleChange}
-          />
-          <InputField
             label="قیمت عادی"
             name="regular_price"
             value={formData.regular_price}
+            onChange={handleChange}
+          />
+          <InputField
+            label="قیمت فروش"
+            name="sale_price"
+            value={formData.sale_price}
             onChange={handleChange}
           />
           <div>

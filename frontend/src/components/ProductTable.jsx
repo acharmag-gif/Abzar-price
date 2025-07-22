@@ -51,10 +51,10 @@ export default function ProductTable({ products, onEdit }) {
               <td className="min-w-[14rem] px-3 py-2">{product.name}</td>
               <td className="min-w-[14rem] px-3 py-2">قیمت لیست شرکت</td>
               <td className="w-28 min-w-[12rem] px-3 py-2">
-                {formatPrice(product.price.toLocaleString())} تومان
+                {formatPrice(product.regular_price.toLocaleString())} تومان
               </td>
               <td className="w-28 min-w-[12rem] px-3 py-2">
-                {formatPrice(product.regular_price.toLocaleString())} تومان
+                {formatPrice(product.price.toLocaleString())} تومان
               </td>
               <td className="w-20 min-w-[10rem] px-3 py-2">
                 {product.stock_status === "instock" ? (
