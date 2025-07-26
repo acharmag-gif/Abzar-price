@@ -9,3 +9,5 @@ djangorestframework
 django-cors-headers
 woocommerce
 jdatetime
+scrapegraphai
+playwright

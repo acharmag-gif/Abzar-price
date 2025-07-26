@@ -5,7 +5,7 @@ import moment from "jalali-moment";
 import { formatPrice } from "../utils/formatPrice";
 import InfoRow from "../components/microComponnet/InfoRow";
 import PriceTrendChart from "../components/microComponnet/PriceTrendChart";
-import OfferCard from "../components/OfferCard";
+import OfferAccordion from "../components/OfferAccordion";
 import {
   Tag,
   BadgePercent,
@@ -17,6 +17,8 @@ import {
 function ProductDetail() {
   const { id } = useParams();
   const [product, setProduct] = useState({});
+  const [torobUrl, setTorobUrl] = useState("");
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -24,24 +26,48 @@ function ProductDetail() {
       .get(`http://localhost:8000/api/products/${id}/`)
       .then((res) => {
         setProduct(res.data);
-        console.log(res.data);
       })
       .catch(() => {});
   }, [id]);
 
-  // تبدیل offers به شکل مناسب برای PriceChart
   const offers = (product.offers || []).map((offer) => ({
     price: offer.price,
     date: offer.created_at,
   }));
 
-  // آخرین آفر (پیشنهاد قیمت)
   const latestOffer = offers.length > 0 ? offers[offers.length - 1] : null;
 
-  // متن تاریخ آخرین آفر با فرمت شمسی
   const formattedDate = latestOffer
     ? moment(latestOffer.date).locale("fa").format("YYYY/MM/DD HH:mm")
     : "نامشخص";
+
+  const handleSubmitScrape = async () => {
+    if (!torobUrl || !id) return;
+
+    setLoading(true);
+
+    // بررسی اینکه لینک مربوط به ترب هست یا نه
+    const isTorobLink = torobUrl.includes("torob.com");
+
+    // انتخاب آدرس مناسب API
+    const apiEndpoint = isTorobLink
+      ? "http://localhost:8000/api/scrapetorob/"
+      : "http://localhost:8000/api/scrape/";
+
+    try {
+      await axios.post(apiEndpoint, {
+        product_id: Number(id),
+        url: torobUrl,
+      });
+      alert("درخواست ثبت شد!");
+      setTorobUrl("");
+    } catch (error) {
+      alert("خطا در ثبت لینک");
+      console.error(error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="w-full font-sans">
@@ -103,33 +129,41 @@ function ProductDetail() {
             <InfoRow icon={<ListOrdered />} label="تعداد لیست قیمت:">
               <span className="font-medium">{offers.length} مورد</span>
             </InfoRow>
-
-            <InfoRow icon={<CalendarClock />} label="آخرین بروزرسانی:">
-              {/* اینجا حتما باید رشته یا عدد باشه نه آبجکت */}
-              <span>
-                {latestOffer
-                  ? `${formatPrice(
-                      latestOffer.price
-                    )} تومان در تاریخ ${formattedDate}`
-                  : "نامشخص"}
-              </span>
-            </InfoRow>
           </div>
         </div>
+
         <div className="w-full lg:w-2/5 rounded-3xl shadow-sm bg-white hidden lg:block">
           <PriceTrendChart offers={offers} />
         </div>
       </div>
 
-      <div className="offers-list w-4/7 gap-4 mt-6 p-4 bg-white">
-        {(product.offers || []).map((offer, index) => (
-          <OfferCard
-            key={index}
-            shopName={offer.shop_name}
-            productName={offer.product_name}
-            price={formatPrice(offer.price) + " تومان"}
+      <div className="flex gap-6">
+        <div className="offers-list w-full lg:w-4/7 gap-4 mt-6 p-4 bg-white rounded-3x">
+          <OfferAccordion offers={product.offers || []} />
+        </div>
+
+        {/* 📌 فرم ارسال لینک ترب */}
+        <div className="hidden lg:block w-full lg:w-2/5 h-52 rounded-3xl shadow-sm bg-white p-6 mt-6 sticky top-24">
+          <h3 className="text-lg font-semibold mb-4 text-gray-800">
+           استخراج
+          </h3>
+          <input
+            type="text"
+            placeholder="لینک محصول را وارد کنید"
+            value={torobUrl}
+            onChange={(e) => setTorobUrl(e.target.value)}
+            className="w-full border border-gray-300 rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
-        ))}
+          <button
+            onClick={handleSubmitScrape}
+            disabled={loading || !torobUrl}
+            className={`w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-4 rounded ${
+              loading ? "opacity-50 cursor-not-allowed" : ""
+            }`}
+          >
+            {loading ? "در حال ارسال..." : "ارسال به اسکرپر ترب"}
+          </button>
+        </div>
       </div>
     </div>
   );

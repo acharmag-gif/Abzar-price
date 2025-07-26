@@ -1,8 +1,10 @@
 from django.urls import path
 from webscrape.controllers import woo_controller, torob_controller
-from ..controllers.product_controller import get_filtered_products_controller
-from ..controllers.singel_Product import get_product_detail_controller
-from ..controllers.update_product_controller import ProductUpdateAndSyncAPIView
+from webscrape.controllers.product_controller import get_filtered_products_controller
+from webscrape.controllers.singel_Product import get_product_detail_controller
+from webscrape.controllers.update_product_controller import ProductUpdateAndSyncAPIView
+from webscrape.controllers.woo_scraping_controller import ProductScrapeAPIView
+from webscrape.controllers.web_seclector_controller import SelectorConfigListCreateAPIView , SelectorConfigRetrieveUpdateDestroyAPIView
 
 urlpatterns = [
     path('Get-woocommerce-products/', woo_controller.WooCommerceSyncAPIView.as_view(), name='sync_wc_products'),
@@ -10,4 +12,9 @@ urlpatterns = [
     path('all-products/', get_filtered_products_controller, name='api-products'),
     path('products/<int:pk>/', get_product_detail_controller, name='product-detail'),
     path('products/<int:pk>/update-sync/', ProductUpdateAndSyncAPIView.as_view(), name='product-update-sync'),
+    path("scrape/", ProductScrapeAPIView.as_view()),
+    
+    # مسیرهای مدیریت سلکتورها بدون include
+    path('selector/configs/', SelectorConfigListCreateAPIView.as_view(), name='selector-list-create'),
+    path('selector/configs/<int:pk>/', SelectorConfigRetrieveUpdateDestroyAPIView.as_view(), name='selector-rud'),
 ]
