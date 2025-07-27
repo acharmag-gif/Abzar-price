@@ -7,6 +7,7 @@ import {
   Settings,
   Menu,
   ChevronDown,
+  Building2, // ✅ آیکون جدید اضافه شده
 } from "lucide-react";
 
 const navItems = [
@@ -16,6 +17,7 @@ const navItems = [
     icon: ShoppingCart,
     href: "/products",
   },
+  { label: "لیست شرکت", href: "/companies", icon: Building2 }, // ✅ آیتم جدید
   { label: "کاربران", href: "/users", icon: Users },
   { label: "تنظیمات", href: "/settings", icon: Settings },
 ];
@@ -98,32 +100,6 @@ export default function Sidebar() {
                   >
                     {label}
                   </Link>
-                )}
-              </div>
-
-              {/* زیرمنوها */}
-              <div
-                className={`transition-all overflow-hidden duration-300 ease-in-out ${
-                  isExpanded && open ? "max-h-40" : "max-h-0"
-                }`}
-              >
-                {children && (
-                  <ul>
-                    {children.map(({ label: childLabel, href: childHref }) => (
-                      <li key={childLabel}>
-                        <Link
-                          to={childHref}
-                          className={`block h-12 px-4 pl-6 text-sm font-bold text-zinc-700 leading-[48px] transition-colors ${
-                            location.pathname === childHref
-                              ? "bg-neutral-100 text-black font-semibold"
-                              : "text-zinc-600 hover:bg-neutral-100 hover:text-black active:text-black"
-                          }`}
-                        >
-                          {childLabel}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
                 )}
               </div>
             </li>

@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import axios from "axios";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import ProductTable from "../components/ProductTable";
 import ProductEditModal from "../components/ProductEditModal";
+import { Pencil, ChartSpline, ImageOff } from "lucide-react";
+import { formatPrice } from "../utils/formatPrice";
 
 export default function Products() {
   const [products, setProducts] = useState([]);
@@ -101,6 +103,99 @@ export default function Products() {
     }
   };
 
+  const columns = [
+    {
+      header: <input type="checkbox" className="checkbox" />,
+      accessor: null,
+      width: "w-10 min-w-[3rem]",
+      className: "text-center",
+      render: () => <input type="checkbox" className="checkbox" />,
+    },
+    {
+      header: "",
+      accessor: "image_url",
+      width: "w-24 min-w-[6rem]",
+      render: (product) =>
+        product.image_url ? (
+          <img
+            className="w-20 h-20 rounded-2xl object-cover mx-auto"
+            src={product.image_url}
+            alt={product.name}
+            loading="lazy"
+            onError={(e) => {
+              e.target.onerror = null;
+              e.target.style.display = "none";
+            }}
+          />
+        ) : (
+          <div className="w-20 h-20 flex items-center justify-center">
+            <ImageOff className="text-gray-400 w-8 h-8" />
+          </div>
+        ),
+    },
+    {
+      header: "نام محصول",
+      accessor: "name",
+      className: "text-right min-w-[14rem]",
+      render: (product) => product.name,
+    },
+    {
+      header: "قیمت شرکت",
+      accessor: "company_price",
+      className: "text-right w-28 min-w-[12rem]",
+      render: () => "قیمت لیست شرکت",
+    },
+    {
+      header: "قیمت عادی",
+      accessor: "regular_price",
+      className: "text-right w-28 min-w-[12rem]",
+      render: (product) =>
+        formatPrice(product.regular_price.toLocaleString()) + " تومان",
+    },
+    {
+      header: "قیمت فروش",
+      accessor: "price",
+      className: "text-right w-28 min-w-[12rem]",
+      render: (product) =>
+        formatPrice(product.price.toLocaleString()) + " تومان",
+    },
+    {
+      header: "وضعیت",
+      accessor: "stock_status",
+      className: "text-right w-20 min-w-[10rem]",
+      render: (product) =>
+        product.stock_status === "instock" ? (
+          <span className="text-green-600 font-semibold">موجود</span>
+        ) : (
+          <span className="text-red-600 font-semibold">ناموجود</span>
+        ),
+    },
+    {
+      header: "",
+      accessor: "edit",
+      className: "w-12 min-w-[8rem]",
+      render: (product, onEdit) => (
+        <button
+          className="p-1 rounded-full text-gray-600"
+          onClick={() => onEdit(product)}
+          aria-label={`ویرایش محصول ${product.name}`}
+        >
+          <Pencil size={24} />
+        </button>
+      ),
+    },
+    {
+      header: "",
+      accessor: "stats",
+      className: "w-12 min-w-[8rem]",
+      render: (product) => (
+        <Link to={`/products/${product.id}`} className="p-1 rounded-full text-gray-600">
+          <ChartSpline size={24} />
+        </Link>
+      ),
+    },
+  ];
+
   return (
     <div className="w-full h-screen flex flex-col px-4 py-6 gap-4">
       {/* فیلتر جستجو */}
@@ -119,13 +214,11 @@ export default function Products() {
       <div className="flex-1 overflow-hidden">
         <div className="no-scrollbar bg-white rounded-xl shadow-md w-full h-full overflow-y-auto p-4 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
           {loading ? (
-            <div className="text-center py-20 text-gray-500">
-              در حال بارگذاری...
-            </div>
+            <div className="text-center py-20 text-gray-500">در حال بارگذاری...</div>
           ) : error ? (
             <div className="text-center text-red-500 py-20">{error}</div>
           ) : (
-            <ProductTable products={products} onEdit={openModal} />
+            <ProductTable products={products} columns={columns} onEdit={openModal} />
           )}
         </div>
       </div>

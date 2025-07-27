@@ -1,10 +1,16 @@
-# models/product_models.py
-
 from django.db import models
+from django.db import models
+from django.utils.text import slugify
+
 
 class Category(models.Model):
     name = models.CharField(max_length=300)
-    slug = models.SlugField(max_length=300)
+    slug = models.SlugField(max_length=300, blank=True, null=True)
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.name)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
@@ -12,7 +18,12 @@ class Category(models.Model):
 
 class Brand(models.Model):
     name = models.CharField(max_length=300)
-    slug = models.SlugField(max_length=300)
+    slug = models.SlugField(max_length=300, unique=True, blank=True, null=True)
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.name)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
@@ -20,14 +31,18 @@ class Brand(models.Model):
 
 class Tag(models.Model):
     name = models.CharField(max_length=300)
-    slug = models.SlugField(max_length=300)
+    slug = models.SlugField(max_length=300, blank=True, null=True)
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.name)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
 
 
 class Product(models.Model):
-    id = models.IntegerField(primary_key=True)
     name = models.CharField(max_length=1000)
     permalink = models.URLField(max_length=1000, blank=True, null=True)
     type = models.CharField(max_length=100)
@@ -40,7 +55,9 @@ class Product(models.Model):
     stock_quantity = models.IntegerField(default=0)
     stock_status = models.CharField(max_length=100, blank=True, null=True)
     categories = models.ManyToManyField(Category, blank=True)
-    brands = models.ManyToManyField(Brand, blank=True)
+    brand = models.ForeignKey(
+        Brand, on_delete=models.SET_NULL, null=True, blank=True, related_name="products"
+    )
     tags = models.ManyToManyField(Tag, blank=True)
     image_url = models.URLField(max_length=1000, blank=True, null=True)
     status = models.CharField(max_length=100)
@@ -58,7 +75,6 @@ class ProductPriceHistory(models.Model):
 
     class Meta:
         ordering = ["-recorded_at"]
-        indexes = [models.Index(fields=["product", "recorded_at"])]  # اصلاح فیلد تاریخ
 
     def __str__(self):
         return f"{self.product.name} - {self.price} at {self.recorded_at}"

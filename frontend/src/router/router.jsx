@@ -4,8 +4,8 @@ import RootLayout from "../layouts/RootLayout";
 // صفحات
 import Dashboard from "../page/Dashboard";
 import ProductDetail from "../page/ProductDetail";
-import Products from "../page/Products"; // اضافه کن
-
+import Products from "../page/Products";
+import CompanyPriceListPage from "../page/BrandPricesPage"; 
 import Users from "../page/Users";
 import Settings from "../page/Settings";
 import NotFound from "../page/NotFound";
@@ -17,9 +17,10 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Dashboard /> },
       { path: "products/:id", element: <ProductDetail /> },
-      { path: "products/", element: <Products /> }, // اینجا اضافه شد
-      { path: "users", element: <Users /> },
-      { path: "settings", element: <Settings /> },
+      { path: "products/", element: <Products /> },
+      { path: "companies/", element: <CompanyPriceListPage /> },
+      { path: "users/", element: <Users /> },
+      { path: "settings/", element: <Settings /> },
       { path: "*", element: <NotFound /> },
     ],
   },

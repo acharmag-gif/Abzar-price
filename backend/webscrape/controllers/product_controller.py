@@ -18,7 +18,7 @@ def get_filtered_products_controller(request):
     products_qs = filter_products(filters)
 
     paginator = PageNumberPagination()
-    paginator.page_size = 20  # تعداد در هر صفحه
+    paginator.page_size = 20
 
     result_page = paginator.paginate_queryset(products_qs, request)
     serializer = ProductSerializer(result_page, many=True)

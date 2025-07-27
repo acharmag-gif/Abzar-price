@@ -11,7 +11,6 @@ import {
   BadgePercent,
   ShoppingCart,
   ListOrdered,
-  CalendarClock,
 } from "lucide-react";
 
 function ProductDetail() {
@@ -20,14 +19,20 @@ function ProductDetail() {
   const [torobUrl, setTorobUrl] = useState("");
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  // ✅ تابع جداگانه برای دریافت اطلاعات محصول
+  const fetchProduct = async () => {
     if (!id) return;
-    axios
-      .get(`http://localhost:8000/api/products/${id}/`)
-      .then((res) => {
-        setProduct(res.data);
-      })
-      .catch(() => {});
+    try {
+      const res = await axios.get(`http://localhost:8000/api/products/${id}/`);
+      setProduct(res.data);
+    } catch (error) {
+      console.error("خطا در دریافت محصول:", error);
+    }
+  };
+
+  // دریافت اطلاعات در بار اول
+  useEffect(() => {
+    fetchProduct();
   }, [id]);
 
   const offers = (product.offers || []).map((offer) => ({
@@ -41,15 +46,12 @@ function ProductDetail() {
     ? moment(latestOffer.date).locale("fa").format("YYYY/MM/DD HH:mm")
     : "نامشخص";
 
+  // ✅ ارسال لینک و سپس دریافت مجدد اطلاعات
   const handleSubmitScrape = async () => {
     if (!torobUrl || !id) return;
-
     setLoading(true);
 
-    // بررسی اینکه لینک مربوط به ترب هست یا نه
-    const isTorobLink = torobUrl.includes("torob.com");
-
-    // انتخاب آدرس مناسب API
+    const isTorobLink = torobUrl.includes("https://torob.com/");
     const apiEndpoint = isTorobLink
       ? "http://localhost:8000/api/scrapetorob/"
       : "http://localhost:8000/api/scrape/";
@@ -59,8 +61,12 @@ function ProductDetail() {
         product_id: Number(id),
         url: torobUrl,
       });
+
       alert("درخواست ثبت شد!");
       setTorobUrl("");
+
+      // 🟢 دریافت مجدد محصول
+      await fetchProduct();
     } catch (error) {
       alert("خطا در ثبت لینک");
       console.error(error);
@@ -71,7 +77,7 @@ function ProductDetail() {
 
   return (
     <div className="w-full font-sans">
-      <div className="flex flex-col lg:flex-row gap-6 justify-center pt-10 px-4 ">
+      <div className="flex flex-col lg:flex-row gap-6 justify-center pt-10 px-4">
         <div className="w-full lg:w-4/7 rounded-3xl shadow bg-white p-6 flex flex-col lg:flex-row gap-6">
           <div className="w-full lg:w-2/5 flex justify-center items-center">
             <img
@@ -104,11 +110,9 @@ function ProductDetail() {
                 {product.price < product.regular_price && (
                   <span className="bg-red-100 text-red-800 text-xs px-2 py-0.5 rounded">
                     {Math.round(
-                      ((product.regular_price - product.price) /
-                        product.regular_price) *
-                        100
+                      ((product.regular_price - product.price) / product.regular_price) * 100
                     )}
-                    % تخفیف
+                    ٪ تخفیف
                   </span>
                 )}
               </div>
@@ -142,11 +146,8 @@ function ProductDetail() {
           <OfferAccordion offers={product.offers || []} />
         </div>
 
-        {/* 📌 فرم ارسال لینک ترب */}
         <div className="hidden lg:block w-full lg:w-2/5 h-52 rounded-3xl shadow-sm bg-white p-6 mt-6 sticky top-24">
-          <h3 className="text-lg font-semibold mb-4 text-gray-800">
-           استخراج
-          </h3>
+          <h3 className="text-lg font-semibold mb-4 text-gray-800">استخراج</h3>
           <input
             type="text"
             placeholder="لینک محصول را وارد کنید"
