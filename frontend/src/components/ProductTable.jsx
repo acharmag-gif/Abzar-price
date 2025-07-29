@@ -1,9 +1,8 @@
 import React from "react";
 import { Pencil, ChartSpline, ImageOff } from "lucide-react";
 import { formatPrice } from "../utils/formatPrice";
-import { Link } from "react-router-dom";
 
-export default function ProductTable({ products, columns, onEdit }) {
+function ProductTable({ products, columns, onEdit }) {
   return (
     <div className="overflow-x-auto flex justify-center no-scrollbar">
       <table className="table w-full my-10 table-fixed">
@@ -12,7 +11,9 @@ export default function ProductTable({ products, columns, onEdit }) {
             {columns.map((col, i) => (
               <th
                 key={i}
-                className={`${col.className || ""} ${col.width || ""} px-3 py-2`}
+                className={`${col.className || ""} ${
+                  col.width || ""
+                } px-3 py-2`}
               >
                 {col.header}
               </th>
@@ -33,7 +34,9 @@ export default function ProductTable({ products, columns, onEdit }) {
                 return (
                   <td
                     key={i}
-                    className={`${col.className || ""} ${col.width || ""} px-3 py-2`}
+                    className={`${col.className || ""} ${
+                      col.width || ""
+                    } px-3 py-2`}
                     style={col.style}
                   >
                     {cellContent}
@@ -47,3 +50,5 @@ export default function ProductTable({ products, columns, onEdit }) {
     </div>
   );
 }
+
+export default ProductTable;

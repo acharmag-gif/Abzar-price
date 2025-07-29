@@ -9,6 +9,7 @@ import CompanyPriceListPage from "../page/BrandPricesPage";
 import Users from "../page/Users";
 import Settings from "../page/Settings";
 import NotFound from "../page/NotFound";
+import CreatePriceListPage from "../page/CreatePriceListPage";
 
 const router = createBrowserRouter([
   {
@@ -17,10 +18,11 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Dashboard /> },
       { path: "products/:id", element: <ProductDetail /> },
-      { path: "products/", element: <Products /> },
-      { path: "companies/", element: <CompanyPriceListPage /> },
-      { path: "users/", element: <Users /> },
-      { path: "settings/", element: <Settings /> },
+      { path: "products", element: <Products /> },
+      { path: "companies", element: <CompanyPriceListPage /> },
+      { path: "users", element: <Users /> },
+      { path: "settings", element: <Settings /> },
+      { path: "create-price-list", element: <CreatePriceListPage /> },
       { path: "*", element: <NotFound /> },
     ],
   },

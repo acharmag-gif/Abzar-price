@@ -4,10 +4,14 @@ from webscrape.controllers.product_controller import get_filtered_products_contr
 from webscrape.controllers.singel_Product import get_product_detail_controller
 from webscrape.controllers.update_product_controller import ProductUpdateAndSyncAPIView
 from webscrape.controllers.woo_scraping_controller import ProductScrapeAPIView
-from webscrape.controllers.web_seclector_controller import SelectorConfigListCreateAPIView, SelectorConfigRetrieveUpdateDestroyAPIView
+from webscrape.controllers.web_seclector_controller import (
+    SelectorConfigListCreateAPIView,
+    SelectorConfigRetrieveUpdateDestroyAPIView
+)
 from webscrape.controllers.company_price_controller import CompanyPriceListViewSet
-from webscrape.controllers.brand_controller import BrandViewSet  # حتما این import رو درست تنظیم کن
+from webscrape.controllers.brand_controller import BrandViewSet  # مطمئن شوید مسیر import درست است
 
+# Brand URLs
 brand_list = BrandViewSet.as_view({
     'get': 'list',
     'post': 'create',
@@ -20,6 +24,7 @@ brand_detail = BrandViewSet.as_view({
     'delete': 'destroy',
 })
 
+# Company Price List URLs
 company_price_list = CompanyPriceListViewSet.as_view({
     'get': 'list',
     'post': 'create',
@@ -42,7 +47,7 @@ urlpatterns = [
     path('all-products/', get_filtered_products_controller, name='api-products'),
     path('products/<int:pk>/', get_product_detail_controller, name='product-detail'),
     path('products/<int:pk>/update-sync/', ProductUpdateAndSyncAPIView.as_view(), name='product-update-sync'),
-    path("scrape/", ProductScrapeAPIView.as_view()),
+    path("scrape/", ProductScrapeAPIView.as_view(), name='product-scrape'),
     path('selector/configs/', SelectorConfigListCreateAPIView.as_view(), name='selector-list-create'),
     path('selector/configs/<int:pk>/', SelectorConfigRetrieveUpdateDestroyAPIView.as_view(), name='selector-rud'),
 

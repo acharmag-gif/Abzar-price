@@ -8,6 +8,7 @@ export default function PriceListSelector({ priceLists, selectedPriceList, onSel
         onSelectPriceList(selected || null);
       }}
     >
+      <option value="">انتخاب لیست قیمت</option>
       {priceLists.map(pl => (
         <option key={pl.id} value={pl.id}>{pl.name}</option>
       ))}
