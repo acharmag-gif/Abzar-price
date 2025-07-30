@@ -1,8 +1,17 @@
-import React from "react";
-import { Pencil, ChartSpline, ImageOff } from "lucide-react";
-import { formatPrice } from "../utils/formatPrice";
+function getValueByAccessor(obj, accessor) {
+  if (!accessor) return undefined;
+  const keys = accessor.split(".");
+  let value = obj;
+  for (let key of keys) {
+    if (value == null) return undefined;
+    value = value[key];
+  }
+  return value;
+}
 
-function ProductTable({ products, columns, onEdit }) {
+function ProductTable({ products = [], columns, onEdit }) {
+  const productList = Array.isArray(products) ? products : [];
+
   return (
     <div className="overflow-x-auto flex justify-center no-scrollbar">
       <table className="table w-full my-10 table-fixed">
@@ -11,9 +20,7 @@ function ProductTable({ products, columns, onEdit }) {
             {columns.map((col, i) => (
               <th
                 key={i}
-                className={`${col.className || ""} ${
-                  col.width || ""
-                } px-3 py-2`}
+                className={`${col.className || ""} ${col.width || ""} px-3 py-2`}
               >
                 {col.header}
               </th>
@@ -21,22 +28,20 @@ function ProductTable({ products, columns, onEdit }) {
           </tr>
         </thead>
         <tbody>
-          {products.map((product) => (
+          {productList.map((product) => (
             <tr
-              key={product.id}
+              key={product.product?.id || product.id} // دقت در کلید
               className="text-zinc-500 font-bold hover:bg-neutral-50 hover:text-black"
             >
               {columns.map((col, i) => {
                 const cellContent = col.render
                   ? col.render(product, onEdit)
-                  : product[col.accessor];
+                  : getValueByAccessor(product, col.accessor);
 
                 return (
                   <td
                     key={i}
-                    className={`${col.className || ""} ${
-                      col.width || ""
-                    } px-3 py-2`}
+                    className={`${col.className || ""} ${col.width || ""} px-3 py-2`}
                     style={col.style}
                   >
                     {cellContent}

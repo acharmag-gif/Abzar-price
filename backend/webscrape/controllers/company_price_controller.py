@@ -1,79 +1,60 @@
-from rest_framework import viewsets, status
-from rest_framework.response import Response
-from rest_framework.decorators import action
-from django.db import transaction
-from django.utils import timezone
-from ..models.company_price_models import CompanyPriceList
-from ..models.product_models import Brand, Product
-from ..serializers.company_price_serializers import CompanyPriceListSerializer
+from django.views.decorators.csrf import csrf_exempt
+from django.http import JsonResponse
+import json
+from ..models.product_models import Product, Brand
+from ..services.company_price_service import add_or_update_company_price
+from ..models.company_price_models import CompanyPrice
+
+@csrf_exempt
+def add_company_price_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'Only POST allowed'}, status=405)
+
+    try:
+        data = json.loads(request.body)
+        product_id = data.get('product_id')
+        price = data.get('price')
+        carton_count = data.get('carton_count')
+
+        if not (product_id and price is not None and carton_count is not None):
+            return JsonResponse({'error': 'Missing required fields'}, status=400)
+
+        product = Product.objects.get(id=product_id)
+        record = add_or_update_company_price(product, price, carton_count)
+        return JsonResponse({'success': True, 'id': record.id}, status=201)
+
+    except Product.DoesNotExist:
+        return JsonResponse({'error': 'Product not found'}, status=404)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=400)
 
 
-class CompanyPriceListViewSet(viewsets.ModelViewSet):
-    queryset = CompanyPriceList.objects.all()
-    serializer_class = CompanyPriceListSerializer
+def get_company_prices_by_brand(request, brand_id):
+    if request.method != 'GET':
+        return JsonResponse({'error': 'Only GET allowed'}, status=405)
 
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        brand_id = self.request.query_params.get("brand_id")
-        date = self.request.query_params.get("date")
+    try:
+        brand = Brand.objects.get(id=brand_id)
+        prices = CompanyPrice.objects.filter(product__brand=brand).select_related('product').order_by('product_id', '-created_at')
 
-        if brand_id:
-            try:
-                brand_id = int(brand_id)
-                queryset = queryset.filter(brand_id=brand_id)
-            except ValueError:
-                pass
+        result = {}
+        for price in prices:
+            p_id = price.product.id
+            if p_id not in result:
+                result[p_id] = {
+                    'product_name': price.product.name,
+                    'prices': []
+                }
+            result[p_id]['prices'].append({
+                'id': price.id,
+                'price': float(price.price),
+                'carton_count': price.carton_count,
+                'created_at': price.created_at.isoformat()
+            })
 
-        if date:
-            queryset = queryset.filter(created_at__date=date)
-        return queryset
+        return JsonResponse({'brand': brand.name, 'products': result})
 
-    @action(detail=False, methods=["post"])
-    def create_with_products(self, request):
-        """
-        ایجاد لیست قیمت جدید و افزودن همه محصولات برند با قیمت اولیه صفر و تعداد در کارتن ۱
-        """
-        brand_id = request.data.get("brand_id")
-        name = request.data.get("name")
-
-        if not brand_id or not name:
-            return Response(
-                {"detail": "برند و نام لیست قیمت الزامی است."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            brand = Brand.objects.get(id=brand_id)
-        except Brand.DoesNotExist:
-            return Response(
-                {"detail": "برند مورد نظر یافت نشد."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        products = Product.objects.filter(brand=brand)
-
-        items_data = [
-            {
-                "product": product.id,
-                "company_price": 0,
-                "units_per_carton": 0,
-            }
-            for product in products
-        ]
-
-        price_list_data = {
-            "brand": brand.id,
-            "name": name,
-            "items": items_data,
-        }
-
-        serializer = CompanyPriceListSerializer(data=price_list_data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
-
-        with transaction.atomic():
-            price_list = serializer.save()
-
-        return Response(
-            CompanyPriceListSerializer(price_list, context={"request": request}).data,
-            status=status.HTTP_201_CREATED,
-        )
+    except Brand.DoesNotExist:
+        return JsonResponse({'error': 'Brand not found'}, status=404)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=400)

@@ -17,7 +17,7 @@ const navItems = [
     icon: ShoppingCart,
     href: "/products",
   },
-  { label: "لیست شرکت", href: "/companies", icon: Building2 }, // ✅ آیتم جدید
+  { label: "لیست شرکت", href: "/create-price-list", icon: Building2 }, // ✅ آیتم جدید
   { label: "کاربران", href: "/users", icon: Users },
   { label: "تنظیمات", href: "/settings", icon: Settings },
 ];

@@ -1,64 +1,53 @@
-import time
-import chromedriver_autoinstaller
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
-
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 
 def scrape_torob(url):
-    # نصب خودکار chromedriver
-    chromedriver_autoinstaller.install()
-
-    options = Options()
-    options.add_argument('--headless')
-    options.add_argument('--no-sandbox')
-    options.add_argument('--disable-dev-shm-usage')
-    options.add_argument('--disable-gpu')
-    options.add_argument('--window-size=1920,1080')
-
-    driver = webdriver.Chrome(options=options)
-    try:
-        driver.get(url)
-
-        WebDriverWait(driver, 10).until(
-            EC.presence_of_element_located((By.CLASS_NAME, 'product-sector-container'))
-        )
-
-        # فقط یک بار دکمه نمایش بیشتر رو کلیک کن اگر موجود بود و قابل کلیک بود
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True,
+                                    args=[
+                                        '--no-sandbox',
+                                        '--disable-dev-shm-usage',
+                                        '--disable-gpu',
+                                        '--window-size=1920,1080',
+                                    ])
+        page = browser.new_page()
         try:
-            show_more = WebDriverWait(driver, 3).until(
-                EC.element_to_be_clickable((By.CLASS_NAME, 'show-more-btn'))
-            )
-            show_more.click()
-            WebDriverWait(driver, 3).until(
-                EC.presence_of_all_elements_located((By.CLASS_NAME, 'shop-card'))
-            )
-        except Exception:
-            pass  # اگر نبود یا نشد کلیک کرد، ادامه بده
+            page.goto(url, timeout=15000)  # 15 ثانیه برای بارگذاری صفحه
 
-        shops = driver.find_elements(By.CLASS_NAME, 'shop-card')
-        results = []
+            # صبر کن المنت اصلی بارگذاری بشه
+            page.wait_for_selector('.product-sector-container', timeout=10000)
 
-        for shop in shops:
+            # تلاش برای کلیک دکمه نمایش بیشتر یکبار اگر وجود داشت و قابل کلیک بود
             try:
-                name_tag = shop.find_element(By.CLASS_NAME, 'shop-name').text.strip()
-                price_tag = shop.find_element(By.CLASS_NAME, 'price').text.strip()
-                product_name_tag = shop.find_element(By.CLASS_NAME, 'product-name').text.strip()
+                show_more = page.wait_for_selector('.show-more-btn', timeout=3000)
+                if show_more.is_enabled():
+                    show_more.click()
+                    # صبر کن تا کارت‌های فروشگاه‌ها بارگذاری بشن
+                    page.wait_for_selector('.shop-card', timeout=5000)
+            except PlaywrightTimeoutError:
+                pass  # اگر دکمه نبود یا نشد کلیک کرد، ادامه بده
 
-                results.append({
-                    'shop_name': name_tag,
-                    'price': price_tag,
-                    'product_name': product_name_tag
-                })
-            except Exception:
-                continue
+            shops = page.query_selector_all('.shop-card')
+            results = []
 
-        return {'offers': results or 'اطلاعاتی یافت نشد'}
+            for shop in shops:
+                try:
+                    name_tag = shop.query_selector('.shop-name')
+                    price_tag = shop.query_selector('.price')
+                    product_name_tag = shop.query_selector('.product-name')
 
-    except Exception as e:
-        return {'error': str(e)}
+                    if name_tag and price_tag and product_name_tag:
+                        results.append({
+                            'shop_name': name_tag.inner_text().strip(),
+                            'price': price_tag.inner_text().strip(),
+                            'product_name': product_name_tag.inner_text().strip()
+                        })
+                except Exception:
+                    continue
 
-    finally:
-        driver.quit()
+            return {'offers': results or 'اطلاعاتی یافت نشد'}
+
+        except Exception as e:
+            return {'error': str(e)}
+
+        finally:
+            browser.close()

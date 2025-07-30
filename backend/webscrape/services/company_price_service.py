@@ -1,38 +1,16 @@
-from django.utils import timezone
-from ..models.company_price_models import CompanyPriceList, CompanyPriceItem, CompanyPriceHistory
+from ..models.company_price_models import CompanyPrice
 
-def create_company_price_list(brand, name, items_data):
-    price_list = CompanyPriceList.objects.create(brand=brand, name=name)
-    
-    items = []
-    histories = []
-    
-    for item in items_data:
-        product = item.get('product')
-        company_price = item.get('company_price')
-        units_per_carton = item.get('units_per_carton', None)
-        
-        if product is not None and company_price is not None:
-            price_item = CompanyPriceItem(
-                price_list=price_list,
-                product=product,
-            )
-            items.append(price_item)
-    
-    CompanyPriceItem.objects.bulk_create(items)
-    
-    # برای هر آیتم ایجاد شده، یک رکورد تاریخچه قیمت اضافه می‌کنیم
-    for price_item, item in zip(items, items_data):
-        company_price = item.get('company_price')
-        units_per_carton = item.get('units_per_carton', None)
-        
-        histories.append(CompanyPriceHistory(
-            company_price_item=price_item,
-            company_price=company_price,
-            units_per_carton=units_per_carton,
-            recorded_at=timezone.now()
-        ))
-    
-    CompanyPriceHistory.objects.bulk_create(histories)
-    
-    return price_list
+def add_or_update_company_price(product, price, carton_count):
+    # گرفتن قیمت‌ها مرتب بر اساس تاریخ ایجاد صعودی (قدیمی‌ترین اول)
+    prices = CompanyPrice.objects.filter(product=product).order_by('created_at')
+
+    if prices.count() >= 2:
+        # حذف قدیمی‌ترین (اولین)
+        prices.first().delete()
+
+    # ایجاد رکورد جدید
+    return CompanyPrice.objects.create(
+        product=product,
+        price=price,
+        carton_count=carton_count
+    )

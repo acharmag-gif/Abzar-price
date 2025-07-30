@@ -5,11 +5,11 @@ import RootLayout from "../layouts/RootLayout";
 import Dashboard from "../page/Dashboard";
 import ProductDetail from "../page/ProductDetail";
 import Products from "../page/Products";
-import CompanyPriceListPage from "../page/BrandPricesPage"; 
 import Users from "../page/Users";
 import Settings from "../page/Settings";
 import NotFound from "../page/NotFound";
-import CreatePriceListPage from "../page/CreatePriceListPage";
+import CompanyPriceList from "../page/CompanyPriceList";
+import CreatePriceList from "../page/CreatePriceList";
 
 const router = createBrowserRouter([
   {
@@ -17,13 +17,13 @@ const router = createBrowserRouter([
     element: <RootLayout />,
     children: [
       { index: true, element: <Dashboard /> },
+      { path: "create-price-list", element: <CompanyPriceList /> },
       { path: "products/:id", element: <ProductDetail /> },
       { path: "products", element: <Products /> },
-      { path: "companies", element: <CompanyPriceListPage /> },
       { path: "users", element: <Users /> },
       { path: "settings", element: <Settings /> },
-      { path: "create-price-list", element: <CreatePriceListPage /> },
       { path: "*", element: <NotFound /> },
+      { path: "create-price-list/:brandId", element: <CreatePriceList /> },
     ],
   },
 ]);

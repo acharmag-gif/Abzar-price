@@ -28,18 +28,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     --no-install-recommends && \
     rm -rf /var/lib/apt/lists/*
 
-RUN wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | apt-key add - && \
-    echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list && \
-    apt-get update && apt-get install -y google-chrome-stable && \
-    rm -rf /var/lib/apt/lists/*
-
 COPY requirements.txt /app/
 
 ENV PIP_DEFAULT_TIMEOUT=100
 RUN pip install --upgrade pip && \
     pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
-RUN playwright install
+# نصب کامل Playwright با Chromium و تمام وابستگی‌ها
+RUN playwright install --with-deps
 
 COPY . /app/
 
