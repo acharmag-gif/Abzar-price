@@ -1,10 +1,9 @@
 from django.db import models
 import jdatetime
 
-
 class Offer(models.Model):
     product = models.ForeignKey(
-        "webscrape.Product", on_delete=models.CASCADE, related_name="offers"
+        "Product", on_delete=models.CASCADE, related_name="offers"
     )
     shop_name = models.CharField(max_length=255, default="Unknown")
     price = models.DecimalField(max_digits=12, decimal_places=2, default=0.0)

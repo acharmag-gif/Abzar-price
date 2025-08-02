@@ -8,3 +8,4 @@ djangorestframework
 django-cors-headers
 jdatetime
 playwright
+openpyxl

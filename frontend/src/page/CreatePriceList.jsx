@@ -1,269 +1,247 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import axios from "axios";
-import { Save, ChevronLeft } from "lucide-react";
+import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import ProductTable from "../components/ProductTable";
 
 function CreatePriceList() {
   const { brandId } = useParams();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   const [products, setProducts] = useState([]);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [loadingProducts, setLoadingProducts] = useState(false);
   const [error, setError] = useState(null);
-  const [success, setSuccess] = useState(null);
+
   const [searchText, setSearchText] = useState(searchParams.get("search") || "");
+  const [page, setPage] = useState(parseInt(searchParams.get("page")) || 1);
+  const [totalPages, setTotalPages] = useState(1);
 
-  const page = parseInt(searchParams.get("page") || "1", 10);
   const cancelTokenRef = useRef(null);
+  const pageSize = 10;
 
-  const LOCAL_KEY = `company_price_edits_${brandId}`;
-
-  const loadEdits = () => {
-    try {
-      const stored = localStorage.getItem(LOCAL_KEY);
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  };
-
-  const saveEdits = (productId, field, value) => {
-    const edits = loadEdits();
-    const existing = edits.find((e) => e.product_id === productId) || { product_id: productId };
-    existing[field] = value;
-
-    const newEdits = edits.filter((e) => e.product_id !== productId);
-    newEdits.push(existing);
-
-    localStorage.setItem(LOCAL_KEY, JSON.stringify(newEdits));
-  };
-
-  const clearEdits = () => {
-    localStorage.removeItem(LOCAL_KEY);
-  };
+  // برای نگهداری ویرایش‌ها
+  const [edits, setEdits] = useState({});
 
   const fetchProducts = useCallback(() => {
     if (!brandId) {
       setError("شناسه برند معتبر نیست.");
       setProducts([]);
-      setLoading(false);
+      setLoadingProducts(false);
       return;
     }
 
     if (cancelTokenRef.current) {
-      cancelTokenRef.current.cancel("درخواست قبلی لغو شد");
+      cancelTokenRef.current.cancel("لغو درخواست قبلی");
     }
     cancelTokenRef.current = axios.CancelToken.source();
 
-    setLoading(true);
+    setLoadingProducts(true);
     setError(null);
 
     const queryParams = new URLSearchParams();
-    queryParams.append("brand", brandId);
     queryParams.append("page", page.toString());
-    if (searchText.trim()) {
-      queryParams.append("search", searchText.trim());
-    }
+    if (searchText.trim()) queryParams.append("search", searchText.trim());
 
     axios
-      .get(`http://localhost:8000/api/all-products?${brandId}`)
+      .get(`http://localhost:8000/api/all-products/?${queryParams.toString()}`, {
+        cancelToken: cancelTokenRef.current.token,
+      })
       .then(({ data }) => {
-        const edits = loadEdits();
-        const items = (data.results || []).map((p) => {
-          const edit = edits.find((e) => e.product_id === p.id);
-          return {
-            ...p,
-            price: edit?.price || "",
-            carton_count: edit?.carton_count || "",
-          };
-        });
-        setProducts(items);
-        setTotalPages(data.total_pages || 1);
+        setTotalPages(Math.ceil(data.count / pageSize));
+        setProducts(data.results || []);
+
+        // بارگذاری ویرایش‌ها از localStorage
+        const storedEdits = localStorage.getItem(`price_list_${brandId}`);
+        if (storedEdits) {
+          setEdits(JSON.parse(storedEdits));
+        } else {
+          setEdits({});
+        }
       })
       .catch((err) => {
         if (!axios.isCancel(err)) {
-          setError("خطا در دریافت محصولات.");
+          setError("خطا در دریافت محصولات");
           setProducts([]);
         }
       })
-      .finally(() => setLoading(false));
+      .finally(() => setLoadingProducts(false));
   }, [brandId, page, searchText]);
 
   useEffect(() => {
     fetchProducts();
-    return () => cancelTokenRef.current?.cancel();
   }, [fetchProducts]);
 
-  const handleChange = (id, field, value) => {
-    saveEdits(id, field, value);
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, [field]: value } : p))
-    );
-  };
-
-  const handleSubmit = async () => {
-    const payload = loadEdits().filter(
-      (item) =>
-        !isNaN(item.price) &&
-        !isNaN(item.carton_count) &&
-        item.price >= 0 &&
-        item.carton_count >= 0
-    );
-
-    if (payload.length === 0) {
-      setError("هیچ محصولی ویرایش نشده یا داده‌ها معتبر نیستند.");
-      setSuccess(null);
-      return;
-    }
-
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-
-    try {
-      // ارسال آرایه ای از آبجکت ها به سرور
-      await axios.post(
-        "http://localhost:8000/api/company-price/add/",
-        payload,
-        {
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-      clearEdits();
-      setSuccess("لیست قیمت با موفقیت ذخیره شد.");
-      setProducts((prev) =>
-        prev.map((p) => ({ ...p, price: "", carton_count: "" }))
-      );
-    } catch {
-      setError("خطا در ذخیره اطلاعات.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const goToPage = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages && newPage !== page) {
-      setSearchParams({
-        page: newPage.toString(),
-        search: searchText.trim(),
-      });
-    }
+  const changePage = (newPage) => {
+    if (newPage < 1 || newPage > totalPages) return;
+    setPage(newPage);
+    setSearchParams({ page: newPage.toString(), search: searchText.trim() });
   };
 
   const handleSearchChange = (e) => {
     const val = e.target.value;
     setSearchText(val);
-    setSearchParams({
-      page: "1",
-      search: val.trim(),
+    setPage(1);
+    setSearchParams({ page: "1", search: val.trim() });
+  };
+
+  const handleEditChange = (productId, field, value) => {
+    setEdits((prev) => {
+      const updated = {
+        ...prev,
+        [productId]: {
+          ...prev[productId],
+          [field]: value,
+        },
+      };
+      localStorage.setItem(`price_list_${brandId}`, JSON.stringify(updated));
+      return updated;
     });
   };
 
   const columns = [
-    { header: "نام محصول", accessor: "name" },
     {
-      header: "تعداد در کارتن",
-      render: (product, onEdit) => (
+      header: "نام محصول",
+      accessor: "name",
+      className: "text-right",
+    },
+    {
+      header: "قیمت شرکت",
+      className: "w-32",
+      render: (product) => (
         <input
           type="number"
           min="0"
-          value={product.carton_count || ""}
-          onChange={(e) => onEdit(product.id, "carton_count", e.target.value)}
+          className="border rounded p-1 w-full text-left"
+          value={edits[product.id]?.price || ""}
+          onChange={(e) => handleEditChange(product.id, "price", e.target.value)}
+          placeholder="قیمت"
         />
       ),
     },
     {
-      header: "قیمت شرکت",
-      render: (product, onEdit) => (
+      header: "تعداد در کارتن",
+      className: "w-32",
+      render: (product) => (
         <input
           type="number"
           min="0"
-          step="0.01"
-          value={product.price || ""}
-          onChange={(e) => onEdit(product.id, "price", e.target.value)}
+          className="border rounded p-1 w-full text-left"
+          value={edits[product.id]?.carton_count || ""}
+          onChange={(e) => handleEditChange(product.id, "carton_count", e.target.value)}
+          placeholder="تعداد"
         />
       ),
     },
   ];
 
+  const handleSubmit = async () => {
+    const editedProducts = Object.entries(edits).filter(
+      ([product_id, val]) =>
+        val.price &&
+        val.carton_count &&
+        !isNaN(Number(val.price)) &&
+        !isNaN(Number(val.carton_count)) &&
+        products.some((p) => p.id === Number(product_id))
+    );
+
+    if (editedProducts.length === 0) {
+      alert("لطفا حداقل یک محصول را با اطلاعات کامل (قیمت و تعداد) وارد کنید.");
+      return;
+    }
+
+    try {
+      const results = await Promise.all(
+        editedProducts.map(([product_id, data]) => {
+          const price = Number(data.price);
+          const carton_count = Number(data.carton_count);
+          const payload = {
+            product_id: Number(product_id),
+            price,
+            carton_count,
+          };
+          console.log("ارسال داده‌ها:", payload); // برای بررسی داده‌های ارسالی
+          return axios
+            .post("http://localhost:8000/api/company-price/add/", payload)
+            .then((response) => ({
+              product_id,
+              status: response.status,
+              data: response.data,
+            }))
+            .catch((err) => ({
+              product_id,
+              error: err.response?.data || err.message,
+              status: err.response?.status,
+            }));
+        })
+      );
+
+      // بررسی نتایج
+      const errors = results.filter((result) => result?.error);
+      if (errors.length > 0) {
+        console.error("خطاها:", errors);
+        alert("بعضی محصولات با خطا مواجه شدند. لطفا کنسول را بررسی کنید.");
+      } else {
+        alert("لیست قیمت با موفقیت ارسال شد.");
+        localStorage.removeItem(`price_list_${brandId}`);
+        setEdits({});
+        navigate(`/brands/${brandId}`);
+      }
+    } catch (err) {
+      console.error("خطای کلی:", err);
+      alert("ارسال اطلاعات با خطا مواجه شد. لطفا دوباره تلاش کنید.");
+    }
+  };
+
   return (
-    <div className="w-full flex flex-col px-4 py-6 gap-4">
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">ایجاد لیست قیمت</h1>
-        <div className="flex gap-2">
-          <button
-            className="btn btn-sm btn-outline flex gap-1 items-center"
-            onClick={() => navigate(-1)}
-            disabled={saving}
-          >
-            <ChevronLeft size={16} />
-            بازگشت
-          </button>
-          <button
-            className="btn btn-sm btn-primary flex gap-1 items-center"
-            onClick={handleSubmit}
-            disabled={saving}
-          >
-            <Save size={16} />
-            {saving ? "در حال ذخیره..." : "ذخیره"}
-          </button>
-        </div>
-      </div>
+    <div className="container mx-auto p-5 max-w-4xl">
+      <h2 className="mb-4 text-xl font-bold">
+        ایجاد لیست قیمت برای برند {brandId}
+      </h2>
 
-      <div className="w-full flex justify-center">
-        <input
-          type="text"
-          value={searchText}
-          onChange={handleSearchChange}
-          placeholder="جستجوی محصول..."
-          className="w-7/8 max-w-4xl bg-gray-100 rounded-md py-2 px-4 outline-none"
-        />
-      </div>
+      <input
+        type="text"
+        placeholder="جستجوی محصول..."
+        value={searchText}
+        onChange={handleSearchChange}
+        className="border rounded px-3 py-2 mb-5 w-full"
+      />
 
-      <div className="flex-1 overflow-hidden">
-        {loading ? (
-          <div className="text-center py-20 text-gray-500">در حال بارگذاری...</div>
-        ) : error ? (
-          <div className="text-center text-red-500 py-20">{error}</div>
-        ) : products.length === 0 ? (
-          <div className="text-center py-20 text-gray-500">هیچ محصولی یافت نشد.</div>
-        ) : (
-          <>
-            <ProductTable
-              products={products}
-              columns={columns}
-              onEdit={handleChange}
-            />
-            <div className="join my-4 flex justify-center items-center gap-2">
-              <button
-                className="btn join-item"
-                onClick={() => goToPage(page - 1)}
-                disabled={page <= 1}
-              >
-                « صفحه قبل
-              </button>
-              <span className="text-sm">
-                صفحه {page} از {totalPages}
-              </span>
-              <button
-                className="btn join-item"
-                onClick={() => goToPage(page + 1)}
-                disabled={page >= totalPages}
-              >
-                صفحه بعد »
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+      {loadingProducts && <p>در حال بارگذاری محصولات ...</p>}
+      {error && <p className="text-red-600">{error}</p>}
 
-      {success && (
-        <div className="mt-2 p-2 bg-green-100 text-green-700 rounded">{success}</div>
+      {!loadingProducts && !error && products.length === 0 && (
+        <p>محصولی یافت نشد.</p>
       )}
+
+      {products.length > 0 && <ProductTable products={products} columns={columns} />}
+
+      <div className="my-4 flex justify-center items-center gap-4">
+        <button
+          onClick={() => changePage(page - 1)}
+          disabled={page === 1}
+          className="px-3 py-1 border rounded disabled:opacity-50"
+        >
+          قبلی
+        </button>
+        <span>
+          صفحه {page} از {totalPages}
+        </span>
+        <button
+          onClick={() => changePage(page + 1)}
+          disabled={page === totalPages}
+          className="px-3 py-1 border rounded disabled:opacity-50"
+        >
+          بعدی
+        </button>
+      </div>
+
+      <button
+        onClick={handleSubmit}
+        disabled={loadingProducts || products.length === 0}
+        className="bg-blue-600 text-white px-6 py-2 rounded hover:bg-blue-700 disabled:opacity-50"
+      >
+        ارسال لیست قیمت
+      </button>
     </div>
   );
 }

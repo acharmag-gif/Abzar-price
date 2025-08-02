@@ -76,7 +76,7 @@ function ProductsByBrand() {
         axios.put(`http://localhost:8000/api/company-price/${id}/`, {
           price: parseFloat(data.price),
           carton_count: parseInt(data.carton_count),
-          second_price: parseFloat(data.second_price) || null,
+          second_price: parseFloat(data.second_price),
         })
       );
 
@@ -137,30 +137,6 @@ function ProductsByBrand() {
           <input
             type="number"
             className="input input-sm input-bordered w-full"
-            value={editedProducts[product.id]?.price || ""}
-            onChange={(e) =>
-              setEditedProducts((prev) => ({
-                ...prev,
-                [product.id]: {
-                  ...prev[product.id],
-                  price: e.target.value,
-                },
-              }))
-            }
-          />
-        ) : product.prices.length > 0 ? (
-          product.prices[0].price.toLocaleString() + " تومان"
-        ) : (
-          "ثبت نشده"
-        ),
-    },
-    {
-      header: "قیمت جدید",
-      render: (product) =>
-        isEditingAll ? (
-          <input
-            type="number"
-            className="input input-sm input-bordered w-full"
             value={editedProducts[product.id]?.second_price || ""}
             onChange={(e) =>
               setEditedProducts((prev) => ({
@@ -174,6 +150,30 @@ function ProductsByBrand() {
           />
         ) : product.prices.length > 1 ? (
           product.prices[1].price.toLocaleString() + " تومان"
+        ) : (
+          "ثبت نشده"
+        ),
+    },
+    {
+      header: "قیمت جدید",
+      render: (product) =>
+        isEditingAll ? (
+          <input
+            type="number"
+            className="input input-sm input-bordered w-full"
+            value={editedProducts[product.id]?.price || ""}
+            onChange={(e) =>
+              setEditedProducts((prev) => ({
+                ...prev,
+                [product.id]: {
+                  ...prev[product.id],
+                  price: e.target.value,
+                },
+              }))
+            }
+          />
+        ) : product.prices.length > 0 ? (
+          product.prices[0].price.toLocaleString() + " تومان"
         ) : (
           "ثبت نشده"
         ),
@@ -215,6 +215,47 @@ function ProductsByBrand() {
           <BrandSelector onSelect={setBrandId} />
         </div>
 
+        {/* همیشه دکمه‌ها نمایش داده می‌شن */}
+        <div className="mb-4 text-left flex gap-3">
+          {!isEditingAll ? (
+            <>
+              <button
+                className="btn btn-warning"
+                onClick={startEditingAll}
+                disabled={!brandId || products.length === 0}>
+                ویرایش همه
+              </button>
+
+              <button
+                className="btn btn-accent"
+                onClick={goToCreateList}
+                disabled={!brandId}>
+                ایجاد لیست جدید
+              </button>
+
+              <button className="btn btn-outline" disabled={!brandId}>
+                خواندن از اکسل
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="btn btn-success"
+                onClick={handleBulkSave}
+                disabled={isUpdating}>
+                {isUpdating ? "در حال ذخیره..." : "ذخیره همه"}
+              </button>
+
+              <button
+                className="btn btn-outline"
+                onClick={cancelEditingAll}
+                disabled={isUpdating}>
+                لغو
+              </button>
+            </>
+          )}
+        </div>
+
         {loading && <p className="text-center py-4">در حال بارگذاری...</p>}
 
         {error && (
@@ -223,37 +264,6 @@ function ProductsByBrand() {
 
         {!loading && !error && products.length > 0 && (
           <>
-            <div className="mb-4 text-left flex gap-3">
-              {!isEditingAll ? (
-                <>
-                  <button className="btn btn-warning" onClick={startEditingAll}>
-                    ویرایش همه
-                  </button>
-                  <button className="btn btn-accent" onClick={goToCreateList}>
-                    ایجاد لیست جدید
-                  </button>
-                  <button className="btn btn-outline">خواندن از اکسل</button>
-                </>
-              ) : (
-                <>
-                  <button
-                    className="btn btn-success"
-                    onClick={handleBulkSave}
-                    disabled={isUpdating}
-                  >
-                    {isUpdating ? "در حال ذخیره..." : "ذخیره همه"}
-                  </button>
-                  <button
-                    className="btn btn-outline"
-                    onClick={cancelEditingAll}
-                    disabled={isUpdating}
-                  >
-                    لغو
-                  </button>
-                </>
-              )}
-            </div>
-
             <ProductTable
               products={products}
               columns={columns}

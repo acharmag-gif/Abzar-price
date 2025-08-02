@@ -7,6 +7,7 @@ from webscrape.controllers.woo_scraping_controller import ProductScrapeAPIView
 from webscrape.controllers.web_seclector_controller import SelectorConfigListCreateAPIView,SelectorConfigRetrieveUpdateDestroyAPIView
 from webscrape.controllers.company_price_controller import add_company_price_view,get_company_prices_by_brand
 from webscrape.controllers.brand_controller import get_brands
+from ..controllers.site_controller import SiteListCreateAPIView
 
 
 
@@ -22,4 +23,5 @@ urlpatterns = [
     path('company-price/add/', add_company_price_view, name='add_company_price'),
     path('company-price/brand/<int:brand_id>/', get_company_prices_by_brand, name='get_company_prices_by_brand'),
     path('brands/', get_brands, name='get_brands'),
+    path('api/sites/', SiteListCreateAPIView.as_view(), name='site-list-create'),
 ]

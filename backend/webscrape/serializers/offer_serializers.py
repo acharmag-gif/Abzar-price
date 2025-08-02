@@ -4,14 +4,16 @@ from ..models.offer_models import Offer
 class OfferSerializer(serializers.ModelSerializer):
     class Meta:
         model = Offer
-        fields = ['shop_name', 'price', 'product_name', 'url', 'created_at']
+        fields = ['product', 'shop_name', 'price', 'product_name', 'url', 'created_at']
 
 class ScrapeRequestSerializer(serializers.Serializer):
-    product_id = serializers.IntegerField()
+    site_id = serializers.IntegerField()
+    site_product_id = serializers.IntegerField()
     url = serializers.URLField()
 
 class ScrapeResponseSerializer(serializers.Serializer):
-    product_id = serializers.IntegerField()
+    site_id = serializers.IntegerField()
+    site_product_id = serializers.IntegerField()
     url = serializers.URLField()
     price = serializers.CharField(allow_null=True)
     product_name = serializers.CharField(allow_null=True)
