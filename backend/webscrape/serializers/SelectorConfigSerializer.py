@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from ..models.Selector_models import SelectorConfig
+from ..models import SelectorConfig
 
 class SelectorConfigSerializer(serializers.ModelSerializer):
     class Meta:

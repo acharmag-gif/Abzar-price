@@ -1,6 +1,6 @@
 from playwright.sync_api import sync_playwright
 from bs4 import BeautifulSoup
-from webscrape.models.Selector_models import SelectorConfig
+from webscrape.models import SelectorConfig
 
 def scrape_product_info(url):
     selector_config = None

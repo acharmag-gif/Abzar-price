@@ -1,7 +1,10 @@
+# Dockerfile
+
 FROM python:3.11-slim
 
 WORKDIR /app
 
+# نصب وابستگی‌های لازم برای اجرای Chromium
 RUN apt-get update && apt-get install -y --no-install-recommends \
     wget \
     unzip \
@@ -25,18 +28,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpango-1.0-0 \
     libxss1 \
     xdg-utils \
-    --no-install-recommends && \
-    rm -rf /var/lib/apt/lists/*
+    curl \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt /app/
-
-ENV PIP_DEFAULT_TIMEOUT=100
+# نصب Playwright
 RUN pip install --upgrade pip && \
-    pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+    pip install playwright && \
+    playwright install chromium
 
-# نصب کامل Playwright با Chromium و تمام وابستگی‌ها
-RUN playwright install --with-deps
+# نصب سایر پکیج‌های پایتون
+COPY requirements.txt /app/
+RUN pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
+# کپی پروژه
 COPY . /app/
 
 EXPOSE 8000

@@ -5,8 +5,8 @@ from decimal import Decimal
 import re
 
 from webscrape.services.woo_scraping_service import scrape_product_info
-from webscrape.models.product_models import Product
-from webscrape.models.offer_models import Offer
+from webscrape.models import Product
+from webscrape.models import Offer
 
 
 def parse_price(price_str):

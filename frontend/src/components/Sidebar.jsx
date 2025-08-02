@@ -7,19 +7,22 @@ import {
   Settings,
   Menu,
   ChevronDown,
-  Building2, // ✅ آیکون جدید اضافه شده
+  Building2,
 } from "lucide-react";
 
 const navItems = [
   { label: "داشبورد", href: "/", icon: Gauge },
-  {
-    label: "محصولات",
-    icon: ShoppingCart,
-    href: "/products",
-  },
-  { label: "لیست شرکت", href: "/create-price-list", icon: Building2 }, // ✅ آیتم جدید
+  { label: "محصولات", icon: ShoppingCart, href: "/products" },
+  { label: "لیست شرکت", href: "/create-price-list", icon: Building2 },
   { label: "کاربران", href: "/users", icon: Users },
-  { label: "تنظیمات", href: "/settings", icon: Settings },
+  {
+    label: "تنظیمات",
+    icon: Settings,
+    children: [
+      { label: "مدیریت سایت‌ها", href: "/settings/sites", icon: Building2 },
+      // می‌تونی زیرمجموعه‌های بیشتر اضافه کنی
+    ],
+  },
 ];
 
 export default function Sidebar() {
@@ -102,6 +105,44 @@ export default function Sidebar() {
                   </Link>
                 )}
               </div>
+
+              {/* زیرمجموعه‌ها */}
+              {children && isExpanded && open && (
+                <ul>
+                  {children.map(
+                    ({
+                      label: childLabel,
+                      href: childHref,
+                      icon: ChildIcon,
+                    }) => {
+                      const isChildCurrent = location.pathname === childHref;
+                      return (
+                        <li key={childLabel}>
+                          <Link
+                            to={childHref}
+                            className={`flex items-center h-14 px-4 gap-3 transition-colors cursor-pointer ${
+                              isChildCurrent
+                                ? "bg-neutral-100 text-black"
+                                : "text-zinc-700 hover:bg-neutral-100 hover:text-black"
+                            }`}
+                          >
+                            {ChildIcon && (
+                              <ChildIcon className="min-w-[24px]" />
+                            )}
+                            <span
+                              className={`${
+                                open ? "ml-1 opacity-100" : "opacity-0"
+                              } transition-opacity whitespace-nowrap`}
+                            >
+                              {childLabel}
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    }
+                  )}
+                </ul>
+              )}
             </li>
           );
         })}

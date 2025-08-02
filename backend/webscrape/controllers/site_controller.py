@@ -1,12 +1,12 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from ..models.Site_models import Site
+from ..models import Site
 from ..serializers.SiteSerializer import SiteSerializer
 
 class SiteListCreateAPIView(APIView):
     """
-    API برای دیدن لیست سایت‌ها و اضافه کردن سایت جدید
+    API برای مشاهده لیست سایت‌ها و اضافه کردن سایت جدید
     """
 
     def get(self, request):

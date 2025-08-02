@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from ..models.offer_models import Offer
+from ..models import Offer
 
 class OfferSerializer(serializers.ModelSerializer):
     class Meta:

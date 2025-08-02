@@ -1,5 +1,5 @@
 from django.db.models import Q
-from ..models.product_models import Product
+from ..models import Product
 
 def filter_products(filters):
     queryset = Product.objects.all()

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
-import axios from "axios";
+import axios from "../utils/axiosInstance";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import ProductTable from "../components/ProductTable";
 
@@ -184,7 +184,7 @@ function CreatePriceList() {
         alert("لیست قیمت با موفقیت ارسال شد.");
         localStorage.removeItem(`price_list_${brandId}`);
         setEdits({});
-        navigate(`/brands/${brandId}`);
+        navigate(`/create-price-list`);
       }
     } catch (err) {
       console.error("خطای کلی:", err);

@@ -2,8 +2,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
 import json
 from ..services.torob_service import scrape_torob
-from ..models.product_models import Product 
-from ..models.offer_models import  Offer
+from ..models import Product 
+from ..models import  Offer
 
 @csrf_exempt
 def torob_scrape_view(request):

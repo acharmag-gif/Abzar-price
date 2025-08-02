@@ -1,0 +1,184 @@
+from django.db import models
+
+class Site(models.Model):
+    name = models.CharField(max_length=255)
+    domain = models.URLField(unique=True)
+    consumer_key = models.CharField(max_length=255)
+    consumer_secret = models.CharField(max_length=255)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.name
+
+    def get_api_base_url(self):
+        return f"{self.domain.rstrip('/')}/wp-json/wc/v3"
+
+
+
+class SelectorConfig(models.Model):
+    site = models.ForeignKey('Site', on_delete=models.CASCADE)
+    shop_name = models.CharField(max_length=255)
+    url_pattern = models.CharField(max_length=512)
+    title_selector = models.CharField(max_length=1025)
+    price_selector = models.CharField(max_length=1025)
+
+    def __str__(self):
+        return f"{self.shop_name} ({self.url_pattern})"
+    
+
+
+class Category(models.Model):
+    site = models.ForeignKey(Site, on_delete=models.CASCADE)
+    woo_id = models.IntegerField()
+    name = models.CharField(max_length=300)
+    slug = models.SlugField(max_length=300)
+
+    class Meta:
+        unique_together = ["site", "woo_id"]
+
+    def __str__(self):
+        return f"{self.site.name} - {self.name}"
+
+class Brand(models.Model):
+    site = models.ForeignKey(Site, on_delete=models.CASCADE)
+    woo_id = models.IntegerField()
+    name = models.CharField(max_length=300)
+    slug = models.SlugField(max_length=300)
+
+    class Meta:
+        unique_together = ["site", "woo_id"]
+
+    def __str__(self):
+        return f"{self.site.name} - {self.name}"
+
+class Tag(models.Model):
+    site = models.ForeignKey(Site, on_delete=models.CASCADE)
+    woo_id = models.IntegerField()
+    name = models.CharField(max_length=300)
+    slug = models.SlugField(max_length=300)
+
+    class Meta:
+        unique_together = ["site", "woo_id"]
+
+    def __str__(self):
+        return f"{self.site.name} - {self.name}"
+
+class Product(models.Model):
+    site = models.ForeignKey(Site, on_delete=models.CASCADE)
+    woo_id = models.IntegerField()
+    name = models.CharField(max_length=1000)
+    permalink = models.URLField(max_length=1000, blank=True, null=True)
+    type = models.CharField(max_length=100)
+    sku = models.CharField(max_length=255, blank=True, null=True)
+    price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
+    regular_price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
+    sale_price = models.DecimalField(max_digits=20, decimal_places=2, null=True, blank=True)
+    stock_quantity = models.IntegerField(default=0)
+    stock_status = models.CharField(max_length=100, blank=True, null=True)
+    categories = models.ManyToManyField(Category, blank=True)
+    brand = models.ForeignKey(Brand, on_delete=models.SET_NULL, null=True, blank=True)
+    tags = models.ManyToManyField(Tag, blank=True)
+    image_url = models.URLField(max_length=1000, blank=True, null=True)
+    status = models.CharField(max_length=100)
+
+    class Meta:
+        unique_together = ["site", "woo_id"]
+
+    def __str__(self):
+        return f"{self.site.name} - {self.name}"
+
+class ProductPriceHistory(models.Model):
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="price_history")
+    price = models.DecimalField(max_digits=20, decimal_places=0)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-recorded_at"]
+        indexes = [models.Index(fields=["product", "recorded_at"])]
+
+    def __str__(self):
+        return f"{self.product.name} - {self.price} at {self.recorded_at}"
+    
+    
+    
+    from django.db import models
+import jdatetime
+
+class Offer(models.Model):
+    product = models.ForeignKey(
+        "Product", on_delete=models.CASCADE, related_name="offers"
+    )
+    shop_name = models.CharField(max_length=255, default="Unknown")
+    price = models.DecimalField(max_digits=12, decimal_places=2, default=0.0)
+    product_name = models.CharField(max_length=255, default="Unnamed Product")
+    url = models.URLField(max_length=500, default="https://example.com")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["product", "created_at"])]
+
+    def __str__(self):
+        return (
+            f"{self.shop_name} - {self.price} - {self.product_name} ({self.created_at})"
+        )
+
+    def get_jalali_date(self):
+        return jdatetime.datetime.fromgregorian(datetime=self.created_at).strftime(
+            "%Y/%m/%d %H:%M"
+        )
+        
+        
+        
+from django.db import models
+from django.contrib.auth.models import AbstractUser
+from django.utils.translation import gettext_lazy as _
+
+class CustomUser(AbstractUser):
+    role = models.CharField(
+        max_length=20,
+        choices=[
+            ('admin', 'Admin'),
+            ('user', 'User'),
+            ('vendor', 'Vendor'),
+        ],
+        default='user',
+        verbose_name=_('Role'),
+        help_text=_('User role in the system (e.g., Admin, User, Vendor)'),
+    )
+    phone_number = models.CharField(
+        max_length=15,
+        blank=True,
+        null=True,
+        verbose_name=_('Phone Number'),
+        help_text=_('User phone number for contact'),
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name=_('Created At'),
+        help_text=_('Date and time when the user was created'),
+    )
+    updated_at = models.DateTimeField(
+        auto_now=True,
+        verbose_name=_('Updated At'),
+        help_text=_('Date and time when the user was last updated'),
+    )
+
+    class Meta:
+        verbose_name = _('User')
+        verbose_name_plural = _('Users')
+
+    def __str__(self):
+        return self.username
+    
+    
+    
+from django.db import models
+
+class CompanyPrice(models.Model):
+    product = models.ForeignKey('Product', on_delete=models.CASCADE, related_name="company_prices")
+    price = models.DecimalField(max_digits=15, decimal_places=2)
+    carton_count = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']

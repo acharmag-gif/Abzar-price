@@ -9,3 +9,5 @@ django-cors-headers
 jdatetime
 playwright
 openpyxl
+woocommerce
+djangorestframework-simplejwt

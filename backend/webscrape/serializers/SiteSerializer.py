@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from ..models.Site_models import Site
+from ..models import Site
 
 class SiteSerializer(serializers.ModelSerializer):
     class Meta:

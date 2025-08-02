@@ -1,6 +1,6 @@
 # webscrape/services.py
 
-from ..models.Selector_models import SelectorConfig
+from ..models import SelectorConfig
 
 class SelectorConfigService:
 

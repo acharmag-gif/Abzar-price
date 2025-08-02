@@ -1,4 +1,4 @@
-from ..models.product_models import Product
+from ..models import Product
 
 def get_product_by_id_service(product_id):
     try:

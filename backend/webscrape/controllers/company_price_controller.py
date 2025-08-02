@@ -1,9 +1,9 @@
 from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
 import json
-from ..models.product_models import Product, Brand
+from ..models import Product, Brand
 from ..services.company_price_service import add_or_update_company_price
-from ..models.company_price_models import CompanyPrice
+from ..models import CompanyPrice
 
 @csrf_exempt
 def add_company_price_view(request):

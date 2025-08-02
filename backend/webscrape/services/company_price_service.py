@@ -1,4 +1,4 @@
-from ..models.company_price_models import CompanyPrice
+from ..models import CompanyPrice
 
 def add_or_update_company_price(product, price, carton_count):
     # گرفتن قیمت‌ها مرتب بر اساس تاریخ ایجاد صعودی (قدیمی‌ترین اول)

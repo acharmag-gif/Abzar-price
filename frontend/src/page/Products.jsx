@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import axios from "axios";
+import axios from "../utils/axiosInstance";
 import { useSearchParams, Link } from "react-router-dom";
 import ProductTable from "../components/ProductTable";
 import ProductEditModal from "../components/ProductEditModal";
@@ -143,14 +143,7 @@ export default function Products() {
       header: "قیمت شرکت",
       accessor: "company_price",
       className: "text-right w-28 min-w-[12rem]",
-      render: (product) =>
-        product.latest_company_price ? (
-          formatPrice(
-            Number(product.latest_company_price.price).toLocaleString()
-          ) + " تومان"
-        ) : (
-          <span className="text-gray-400">—</span>
-        ),
+      render: () => "قیمت لیست شرکت",
     },
     {
       header: "قیمت عادی",
@@ -185,7 +178,8 @@ export default function Products() {
         <button
           className="p-1 rounded-full text-gray-600"
           onClick={() => onEdit(product)}
-          aria-label={`ویرایش محصول ${product.name}`}>
+          aria-label={`ویرایش محصول ${product.name}`}
+        >
           <Pencil size={24} />
         </button>
       ),
@@ -195,9 +189,7 @@ export default function Products() {
       accessor: "stats",
       className: "w-12 min-w-[8rem]",
       render: (product) => (
-        <Link
-          to={`/products/${product.id}`}
-          className="p-1 rounded-full text-gray-600">
+        <Link to={`/products/${product.id}`} className="p-1 rounded-full text-gray-600">
           <ChartSpline size={24} />
         </Link>
       ),
@@ -222,17 +214,11 @@ export default function Products() {
       <div className="flex-1 overflow-hidden">
         <div className="no-scrollbar bg-white rounded-xl shadow-md w-full h-full overflow-y-auto p-4 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
           {loading ? (
-            <div className="text-center py-20 text-gray-500">
-              در حال بارگذاری...
-            </div>
+            <div className="text-center py-20 text-gray-500">در حال بارگذاری...</div>
           ) : error ? (
             <div className="text-center text-red-500 py-20">{error}</div>
           ) : (
-            <ProductTable
-              products={products}
-              columns={columns}
-              onEdit={openModal}
-            />
+            <ProductTable products={products} columns={columns} onEdit={openModal} />
           )}
         </div>
       </div>
@@ -243,7 +229,8 @@ export default function Products() {
           className="join-item btn"
           disabled={!pagination.hasPrevious || loading}
           onClick={() => goToPage(page - 1)}
-          aria-label="صفحه قبل">
+          aria-label="صفحه قبل"
+        >
           «
         </button>
         <button className="join-item btn" disabled>
@@ -253,7 +240,8 @@ export default function Products() {
           className="join-item btn"
           disabled={!pagination.hasNext || loading}
           onClick={() => goToPage(page + 1)}
-          aria-label="صفحه بعد">
+          aria-label="صفحه بعد"
+        >
           »
         </button>
       </div>

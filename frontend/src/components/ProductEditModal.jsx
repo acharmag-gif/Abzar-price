@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
 import InputField from "./microComponnet/InputField";
+import { X } from "lucide-react";
+import axios from "../utils/axiosInstance";
 
 export default function ProductEditModal({ product, onClose }) {
   const [formData, setFormData] = useState({
@@ -8,7 +9,7 @@ export default function ProductEditModal({ product, onClose }) {
     regular_price: "",
     sale_price: "",
     stock_status: "instock",
-    stock_quantity: "",
+    stock_quantity: "1",
     status: "publish",
   });
   const [loading, setLoading] = useState(false);
@@ -43,78 +44,105 @@ export default function ProductEditModal({ product, onClose }) {
       ...prev,
       [name]: value,
       ...(name === "stock_status"
-        ? {
-            stock_quantity: value === "outofstock" ? "0" : "1",
-          }
+        ? { stock_quantity: value === "outofstock" ? "0" : "1" }
         : {}),
     }));
   };
 
   const validateForm = () => {
-    if (!formData.name) {
-      setError("نام محصول الزامی است.");
-      return false;
-    }
+    if (!formData.name) return setError("نام محصول الزامی است.");
     if (
       !formData.regular_price ||
       isNaN(parseFloat(formData.regular_price)) ||
-      parseFloat(formData.regular_price) < 0
-    ) {
-      setError("قیمت اصلی باید یک عدد مثبت باشد.");
-      return false;
-    }
+      parseFloat(formData.regular_price) <= 0
+    )
+      return setError("قیمت اصلی باید یک عدد مثبت باشد.");
     if (
       formData.sale_price &&
       (isNaN(parseFloat(formData.sale_price)) ||
         parseFloat(formData.sale_price) < 0)
-    ) {
-      setError("قیمت فروش باید یک عدد مثبت یا خالی باشد.");
-      return false;
-    }
+    )
+      return setError("قیمت فروش باید یک عدد مثبت یا خالی باشد.");
     if (
       formData.stock_quantity &&
       (isNaN(parseInt(formData.stock_quantity)) ||
         parseInt(formData.stock_quantity) < 0)
-    ) {
-      setError("تعداد موجودی باید یک عدد صحیح مثبت یا خالی باشد.");
-      return false;
-    }
+    )
+      return setError("تعداد موجودی باید عدد صحیح مثبت باشد.");
     return true;
+  };
+
+  const getCookie = (name) => {
+    const value = `; ${document.cookie}`;
+    const parts = value.split(`; ${name}=`);
+    if (parts.length === 2) return parts.pop().split(";").shift();
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
     if (!validateForm()) return;
 
     setLoading(true);
-    setError("");
 
     try {
-      const form = new FormData();
-      form.append("name", formData.name);
-      form.append("regular_price", formData.regular_price);
-      form.append("sale_price", formData.sale_price || "");
-      form.append("stock_status", formData.stock_status);
-      form.append(
-        "stock_quantity",
-        formData.stock_status === "outofstock"
-          ? "0"
-          : formData.stock_quantity || "0"
-      );
-      form.append("status", formData.status);
+      const payload = {
+        name: formData.name,
+        regular_price: formData.regular_price.toString(),
+        sale_price: formData.sale_price ? formData.sale_price.toString() : "",
+        stock_status: formData.stock_status,
+        stock_quantity:
+          formData.stock_status === "outofstock"
+            ? 0
+            : parseInt(formData.stock_quantity) || 1,
+        status: formData.status,
+        woo_id: product.woo_id,
+        site_id: product.site?.id || product.site || 1,
+        type: product.type || "simple",
+        sku: product.sku || "",
+      };
 
-      await axios.put(
+      // تنظیم timeout برای جلوگیری از انتظار طولانی
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+      const response = await axios.put(
         `http://localhost:8000/api/products/${product.id}/update-sync/`,
-        form,
+        payload,
         {
-          headers: { Authorization: "Bearer your_token_here" },
+          headers: {
+            "Content-Type": "application/json",
+          },
+          signal: controller.signal,
+          withCredentials: true,
         }
       );
+
+      clearTimeout(timeoutId);
+
+      console.log("Update successful:", response.data);
       onClose();
     } catch (err) {
-      setError(
-        "خطا در ذخیره‌سازی محصول: " + (err.response?.data || err.message)
-      );
+      clearTimeout(timeoutId);
+      console.error("Update error:", err);
+
+      if (err.code === "ERR_NETWORK") {
+        setError("خطا در ارتباط با سرور. لطفاً اتصال شبکه را بررسی کنید.");
+      } else if (err.response) {
+        if (err.response.status === 403) {
+          setError("دسترسی غیرمجاز. لطفاً وارد سیستم شوید.");
+        } else {
+          setError(`خطای سرور: ${err.response.status}`);
+        }
+      } else if (err.code === "ECONNABORTED") {
+        setError("زمان درخواست به پایان رسید. سرور پاسخ نمی‌دهد.");
+      } else if (err.message.includes("ERR_EMPTY_RESPONSE")) {
+        setError(
+          "سرور پاسخ خالی ارسال کرده است. ممکن است سرور crash کرده باشد."
+        );
+      } else {
+        setError("خطای ناشناخته رخ داده است.");
+      }
     } finally {
       setLoading(false);
     }
@@ -125,11 +153,17 @@ export default function ProductEditModal({ product, onClose }) {
   return (
     <div
       id="modal-backdrop"
-      className="fixed inset-0 bg-black/40 flex items-center justify-center z-50"
+      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center"
       onClick={(e) => e.target.id === "modal-backdrop" && onClose()}
     >
-      <div className="bg-white p-6 rounded-xl w-full max-w-md shadow-lg">
-        <h2 className="text-lg font-semibold mb-4">ویرایش محصول</h2>
+      <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg animate-fade-in">
+        <div className="flex justify-between items-center mb-4">
+          <h2 className="text-xl font-bold">ویرایش محصول</h2>
+          <button onClick={onClose} className="btn btn-sm btn-ghost">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <InputField
             label="نام محصول"
@@ -149,10 +183,9 @@ export default function ProductEditModal({ product, onClose }) {
             value={formData.sale_price}
             onChange={handleChange}
           />
+
           <div>
-            <label className="block text-sm font-medium mb-1">
-              وضعیت موجودی
-            </label>
+            <label className="block text-sm font-medium mb-1">موجودی</label>
             <select
               name="stock_status"
               value={formData.stock_status}
@@ -163,6 +196,7 @@ export default function ProductEditModal({ product, onClose }) {
               <option value="outofstock">ناموجود</option>
             </select>
           </div>
+
           <InputField
             label="تعداد موجودی"
             name="stock_quantity"
@@ -170,7 +204,13 @@ export default function ProductEditModal({ product, onClose }) {
             onChange={handleChange}
             disabled={formData.stock_status === "outofstock"}
           />
-          {error && <div className="text-red-500 text-sm">{error}</div>}
+
+          {error && (
+            <div className="text-red-600 text-sm bg-red-100 p-2 rounded-md">
+              {error}
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-4">
             <button
               type="submit"
@@ -181,7 +221,7 @@ export default function ProductEditModal({ product, onClose }) {
             </button>
             <button
               type="button"
-              className="btn"
+              className="btn btn-ghost"
               onClick={onClose}
               disabled={loading}
             >
