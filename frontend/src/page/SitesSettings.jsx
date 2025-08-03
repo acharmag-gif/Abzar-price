@@ -19,7 +19,7 @@ export default function SitesSettings() {
 
   const fetchSites = async () => {
     try {
-      const res = await axios.get("http://localhost:8000/api/sites/");
+      const res = await axios.get("/sites/");
       setSites(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error("خطا در دریافت سایت‌ها", error);
@@ -33,11 +33,9 @@ export default function SitesSettings() {
     e.preventDefault();
     try {
       if (form.id) {
-        // ویرایش سایت موجود
-        await axios.put(`http://localhost:8000/api/sites/${form.id}/`, form);
+        await axios.put(`/sites/${form.id}/`, form);
       } else {
-        // ایجاد سایت جدید
-        await axios.post("http://localhost:8000/api/sites/", form);
+        await axios.post("/sites/", form);
       }
       setShowModal(false);
       resetForm();
@@ -46,7 +44,7 @@ export default function SitesSettings() {
       console.error("خطا در ذخیره سایت", error);
       alert(
         error.response?.data?.message ||
-          "خطا در ذخیره اطلاعات سایت. لطفا مقادیر را بررسی کنید."
+          "خطا در ذخیره اطلاعات سایت. لطفاً مقادیر را بررسی کنید."
       );
     }
   };
@@ -77,16 +75,14 @@ export default function SitesSettings() {
   const handleFetchProducts = async (siteId) => {
     setLoadingSiteId(siteId);
     try {
-      const res = await axios.get(
-        `http://localhost:8000/api/Get-woocommerce-products/?site_id=${siteId}`
-      );
+      const res = await axios.get(`/get-woocommerce-products/?site_id=${siteId}`);
       alert("محصولات با موفقیت دریافت شدند!");
       console.log("محصولات دریافت شده:", res.data);
     } catch (err) {
       console.error("خطا در دریافت محصولات", err);
       alert(
         err.response?.data?.message ||
-          "خطا در دریافت محصولات. لطفا از صحت کلیدهای API اطمینان حاصل کنید."
+          "خطا در دریافت محصولات. لطفاً از صحت کلیدهای API اطمینان حاصل کنید."
       );
     } finally {
       setLoadingSiteId(null);

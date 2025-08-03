@@ -29,20 +29,20 @@ function ProductsByBrand() {
     setEditedProducts({});
 
     axios
-      .get(`http://localhost:8000/api/company-price/brand/${brandId}/`)
+      .get(`/company-price/brand/${brandId}/`)
       .then((res) => {
-        const productsData = res.data.products || {};
-        const productsArray = Object.keys(productsData).map((productId) => ({
-          id: productId,
-          name: productsData[productId].product_name,
-          prices: productsData[productId].prices,
+        // تبدیل شیء products به آرایه
+        const productsArray = Object.entries(res.data.products || {}).map(([id, product]) => ({
+          id: parseInt(id),
+          name: product.product_name,
+          prices: product.prices,
         }));
         setProducts(productsArray);
         setLoading(false);
       })
       .catch((err) => {
         console.error("Error fetching products:", err);
-        setError("خطا در دریافت محصولات");
+        setError(err.response?.data?.detail || "خطا در دریافت محصولات");
         setLoading(false);
       });
   }, [brandId]);
@@ -50,8 +50,8 @@ function ProductsByBrand() {
   const startEditingAll = () => {
     const initialEdits = {};
     products.forEach((product) => {
-      const priceInfo = product.prices[0] || {};
-      const secondPriceInfo = product.prices[1] || {};
+      const priceInfo = product.prices && product.prices[0] ? product.prices[0] : {};
+      const secondPriceInfo = product.prices && product.prices[1] ? product.prices[1] : {};
       initialEdits[product.id] = {
         price: priceInfo.price || "",
         carton_count: priceInfo.carton_count || "",
@@ -73,7 +73,7 @@ function ProductsByBrand() {
 
     try {
       const updates = Object.entries(editedProducts).map(([id, data]) =>
-        axios.put(`http://localhost:8000/api/company-price/${id}/`, {
+        axios.put(`/company-price/brand/${id}/`, {
           price: parseFloat(data.price),
           carton_count: parseInt(data.carton_count),
           second_price: parseFloat(data.second_price),
@@ -89,21 +89,17 @@ function ProductsByBrand() {
                 ...product,
                 prices: [
                   {
-                    ...product.prices[0],
+                    ...((product.prices && product.prices[0]) || {}),
                     price: parseFloat(editedProducts[product.id].price),
-                    carton_count: parseInt(
-                      editedProducts[product.id].carton_count
-                    ),
+                    carton_count: parseInt(editedProducts[product.id].carton_count),
                   },
-                  product.prices[1]
+                  product.prices && product.prices[1]
                     ? {
                         ...product.prices[1],
-                        price: parseFloat(
-                          editedProducts[product.id].second_price
-                        ),
+                        price: parseFloat(editedProducts[product.id].second_price),
                       }
-                    : product.prices[1],
-                  ...product.prices.slice(2),
+                    : product.prices && product.prices[1],
+                  ...(product.prices ? product.prices.slice(2) : []),
                 ],
               }
             : product
@@ -113,7 +109,7 @@ function ProductsByBrand() {
       cancelEditingAll();
     } catch (err) {
       console.error("Bulk update failed:", err);
-      setUpdateError("خطا در ذخیره تغییرات");
+      setUpdateError(err.response?.data?.detail || "خطا در ذخیره تغییرات");
     } finally {
       setIsUpdating(false);
     }
@@ -148,7 +144,7 @@ function ProductsByBrand() {
               }))
             }
           />
-        ) : product.prices.length > 1 ? (
+        ) : product.prices && product.prices.length > 1 ? (
           product.prices[1].price.toLocaleString() + " تومان"
         ) : (
           "ثبت نشده"
@@ -172,10 +168,8 @@ function ProductsByBrand() {
               }))
             }
           />
-        ) : product.prices.length > 0 ? (
-          product.prices[0].price.toLocaleString() + " تومان"
         ) : (
-          "ثبت نشده"
+          product.prices[0].price.toLocaleString() + " تومان"
         ),
     },
     {
@@ -196,10 +190,8 @@ function ProductsByBrand() {
               }))
             }
           />
-        ) : product.prices.length > 0 ? (
-          product.prices[0].carton_count
         ) : (
-          "ثبت نشده"
+          product.prices[0].carton_count
         ),
     },
   ];
@@ -215,21 +207,22 @@ function ProductsByBrand() {
           <BrandSelector onSelect={setBrandId} />
         </div>
 
-        {/* همیشه دکمه‌ها نمایش داده می‌شن */}
         <div className="mb-4 text-left flex gap-3">
           {!isEditingAll ? (
             <>
               <button
                 className="btn btn-warning"
                 onClick={startEditingAll}
-                disabled={!brandId || products.length === 0}>
+                disabled={!brandId || products.length === 0}
+              >
                 ویرایش همه
               </button>
 
               <button
                 className="btn btn-accent"
                 onClick={goToCreateList}
-                disabled={!brandId}>
+                disabled={!brandId}
+              >
                 ایجاد لیست جدید
               </button>
 
@@ -242,14 +235,16 @@ function ProductsByBrand() {
               <button
                 className="btn btn-success"
                 onClick={handleBulkSave}
-                disabled={isUpdating}>
+                disabled={isUpdating}
+              >
                 {isUpdating ? "در حال ذخیره..." : "ذخیره همه"}
               </button>
 
               <button
                 className="btn btn-outline"
                 onClick={cancelEditingAll}
-                disabled={isUpdating}>
+                disabled={isUpdating}
+              >
                 لغو
               </button>
             </>
@@ -263,25 +258,17 @@ function ProductsByBrand() {
         )}
 
         {!loading && !error && products.length > 0 && (
-          <>
-            <ProductTable
-              products={products}
-              columns={columns}
-              onEdit={() => {}}
-            />
-
-            {updateError && (
-              <p className="text-red-600 text-sm text-right mt-2">
-                {updateError}
-              </p>
-            )}
-          </>
+          <ProductTable products={products} columns={columns} onEdit={() => {}} />
         )}
 
         {!loading && !error && products.length === 0 && brandId && (
           <div className="alert alert-info mt-6">
-            هیچ محصولی برای این برند یافت نشد.
+            هیچ محصولی با قیمت شرکت برای این برند یافت نشد.
           </div>
+        )}
+
+        {updateError && (
+          <p className="text-red-600 text-sm text-right mt-2">{updateError}</p>
         )}
       </div>
     </div>

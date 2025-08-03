@@ -2,11 +2,15 @@ from django.db.models import Q
 from ..models import Product
 
 def filter_products(filters):
-    queryset = Product.objects.all()
+    # استفاده از select_related برای کاهش کوئری‌های اضافی
+    queryset = Product.objects.select_related('brand').all()
 
-    # فیلتر برند
-    if filters.get("brand"):
-        queryset = queryset.filter(brand__slug=filters["brand"])
+    # فیلتر برند بر اساس brand_id
+    if filters.get("brand_id"):
+        try:
+            queryset = queryset.filter(brand__id=int(filters["brand_id"]))
+        except ValueError:
+            pass
 
     # فیلتر دسته‌بندی
     if filters.get("category"):
@@ -29,13 +33,13 @@ def filter_products(filters):
     if filters.get("in_stock") == "true":
         queryset = queryset.filter(stock_quantity__gt=0, stock_status="instock")
 
-    # سرچ دقیق با هر کلمه به صورت کامل
+    # سرچ دقیق با هر کلمه
     if filters.get("search"):
         search = filters["search"].strip()
         if search:
             words = search.split()
+            query = Q()
             for word in words:
-                # برای هر کلمه، یک Q ترکیبی OR روی فیلدها می‌سازیم
                 word_query = (
                     Q(name__icontains=word) |
                     Q(sku__icontains=word) |
@@ -43,7 +47,7 @@ def filter_products(filters):
                     Q(categories__name__icontains=word) |
                     Q(tags__name__icontains=word)
                 )
-                # و همه این word_queryها با AND ترکیب می‌شن
-                queryset = queryset.filter(word_query)
+                query &= word_query
+            queryset = queryset.filter(query)
 
     return queryset.distinct().order_by("-id")

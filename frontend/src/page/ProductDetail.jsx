@@ -23,7 +23,7 @@ function ProductDetail() {
   const fetchProduct = async () => {
     if (!id) return;
     try {
-      const res = await axios.get(`http://localhost:8000/api/products/${id}/`);
+      const res = await axios.get(`/products/${id}/`);
       setProduct(res.data);
     } catch (error) {
       console.error("خطا در دریافت محصول:", error);
@@ -53,8 +53,8 @@ function ProductDetail() {
 
     const isTorobLink = torobUrl.includes("https://torob.com/");
     const apiEndpoint = isTorobLink
-      ? "http://localhost:8000/api/scrapetorob/"
-      : "http://localhost:8000/api/scrape/";
+      ? "/scrapetorob/"
+      : "/scrape/";
 
     try {
       await axios.post(apiEndpoint, {

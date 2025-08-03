@@ -28,6 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpango-1.0-0 \
     libxss1 \
     xdg-utils \
+    libxkbcommon0\
     curl \
     && rm -rf /var/lib/apt/lists/*
 

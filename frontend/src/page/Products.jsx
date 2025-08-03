@@ -16,80 +16,79 @@ export default function Products() {
     hasPrevious: false,
   });
   const [loading, setLoading] = useState(false);
-  const prevSearchTextRef = useRef("");
 
   const [searchParams, setSearchParams] = useSearchParams();
   const page = parseInt(searchParams.get("page") || "1", 10);
+  const searchQuery = searchParams.get("search") || "";
 
-  const modalRef = useRef(null);
-  const cancelTokenRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
   const fetchProducts = useCallback(() => {
-    if (cancelTokenRef.current) {
-      cancelTokenRef.current.cancel("Operation canceled due to new request.");
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
     }
-    cancelTokenRef.current = axios.CancelToken.source();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     setError(null);
     setLoading(true);
 
-    const trimmedSearch = searchText.trim();
-    let url = `http://localhost:8000/api/all-products/?page=${page}`;
-
-    if (trimmedSearch.length >= 2) {
-      url += `&search=${encodeURIComponent(trimmedSearch)}`;
+    let url = `all-products/?page=${page}`;
+    if (searchQuery.trim().length >= 2) {
+      url += `&search=${encodeURIComponent(searchQuery.trim())}`;
     }
 
     axios
-      .get(url, { cancelToken: cancelTokenRef.current.token })
+      .get(url, { signal: controller.signal })
       .then(({ data }) => {
         setProducts(data.results || []);
         setPagination({ hasNext: !!data.next, hasPrevious: !!data.previous });
         setLoading(false);
       })
-      .catch((error) => {
-        if (axios.isCancel(error)) {
-          return;
-        }
+      .catch((err) => {
+        if (axios.isCancel?.(err) || err.name === "CanceledError") return;
+
         setError("نتیجه‌ای یافت نشد");
         setProducts([]);
         setPagination({ hasNext: false, hasPrevious: false });
         setLoading(false);
       });
-  }, [page, searchText]);
+  }, [page, searchQuery]);
 
   useEffect(() => {
-    if (searchText.trim() !== prevSearchTextRef.current.trim()) {
-      prevSearchTextRef.current = searchText;
-      if (page !== 1) {
+    setSearchText(searchQuery);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      const trimmed = searchText.trim();
+
+      if (trimmed !== searchQuery) {
         setSearchParams({
           page: "1",
-          ...(searchText.trim() && { search: searchText.trim() }),
+          ...(trimmed.length >= 2 ? { search: trimmed } : {}),
         });
       }
-    }
-  }, [searchText, page, setSearchParams]);
-
-  useEffect(() => {
-    const delayDebounce = setTimeout(() => {
-      fetchProducts();
     }, 300);
 
+    return () => clearTimeout(handler);
+  }, [searchText, searchQuery, setSearchParams]);
+
+  useEffect(() => {
+    fetchProducts();
+
     return () => {
-      clearTimeout(delayDebounce);
-      if (cancelTokenRef.current) {
-        cancelTokenRef.current.cancel("Cleanup on unmount");
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
       }
     };
   }, [fetchProducts]);
 
   const openModal = (product) => {
     setSelectedProduct(product);
-    modalRef.current?.showModal();
   };
 
   const closeModal = () => {
-    modalRef.current?.close();
     setSelectedProduct(null);
     fetchProducts();
   };
@@ -98,7 +97,7 @@ export default function Products() {
     if (newPage >= 1) {
       setSearchParams({
         page: newPage.toString(),
-        ...(searchText.trim() && { search: searchText.trim() }),
+        ...(searchQuery.length >= 2 ? { search: searchQuery } : {}),
       });
     }
   };
@@ -118,7 +117,7 @@ export default function Products() {
       render: (product) =>
         product.image_url ? (
           <img
-            className="w-20 h-20 rounded-2xl object-cover mx-auto"
+            className="w-20 h-20 rounded-2xl object-cover mx-auto px-6"
             src={product.image_url}
             alt={product.name}
             loading="lazy"
@@ -136,33 +135,41 @@ export default function Products() {
     {
       header: "نام محصول",
       accessor: "name",
-      className: "text-right min-w-[14rem]",
+      className: "text-right min-w-[14rem] px-6",
       render: (product) => product.name,
     },
     {
       header: "قیمت شرکت",
-      accessor: "company_price",
-      className: "text-right w-28 min-w-[12rem]",
-      render: () => "قیمت لیست شرکت",
+      accessor: "latest_company_price",
+      className: "text-right w-28 min-w-[12rem] px-6",
+      render: (product) => {
+        const cp = product.latest_company_price;
+        if (cp && cp.price != null) {
+          return `${formatPrice(Number(cp.price).toLocaleString())} تومان`;
+        }
+        return "-";
+      },
     },
     {
       header: "قیمت عادی",
       accessor: "regular_price",
-      className: "text-right w-28 min-w-[12rem]",
+      className: "text-right w-28 min-w-[12rem] px-6",
       render: (product) =>
-        formatPrice(product.regular_price.toLocaleString()) + " تومان",
+        product.regular_price
+          ? formatPrice(product.regular_price.toLocaleString()) + " تومان"
+          : "-",
     },
     {
       header: "قیمت فروش",
       accessor: "price",
-      className: "text-right w-28 min-w-[12rem]",
+      className: "text-right w-28 min-w-[12rem] px-6",
       render: (product) =>
-        formatPrice(product.price.toLocaleString()) + " تومان",
+        product.price ? formatPrice(product.price.toLocaleString()) + " تومان" : "-",
     },
     {
       header: "وضعیت",
       accessor: "stock_status",
-      className: "text-right w-20 min-w-[10rem]",
+      className: "text-right w-20 min-w-[10rem] px-6",
       render: (product) =>
         product.stock_status === "instock" ? (
           <span className="text-green-600 font-semibold">موجود</span>
@@ -173,11 +180,11 @@ export default function Products() {
     {
       header: "",
       accessor: "edit",
-      className: "w-12 min-w-[8rem]",
-      render: (product, onEdit) => (
+      className: "w-12 min-w-[8rem] px-6",
+      render: (product) => (
         <button
-          className="p-1 rounded-full text-gray-600"
-          onClick={() => onEdit(product)}
+          className="p-1 rounded-full text-gray-600 hover:text-blue-600 transition"
+          onClick={() => openModal(product)}
           aria-label={`ویرایش محصول ${product.name}`}
         >
           <Pencil size={24} />
@@ -189,7 +196,11 @@ export default function Products() {
       accessor: "stats",
       className: "w-12 min-w-[8rem]",
       render: (product) => (
-        <Link to={`/products/${product.id}`} className="p-1 rounded-full text-gray-600">
+        <Link
+          to={`/products/${product.id}`}
+          className="p-1 rounded-full text-gray-600 hover:text-blue-600 transition"
+          aria-label={`آمار محصول ${product.name}`}
+        >
           <ChartSpline size={24} />
         </Link>
       ),
@@ -197,47 +208,49 @@ export default function Products() {
   ];
 
   return (
-    <div className="w-full h-screen flex flex-col px-4 py-6 gap-4">
+    <div className="">
       {/* فیلتر جستجو */}
-      <div className="w-full flex justify-center">
-        <div className="bg-white rounded-3xl shadow-md p-4 w-7/8">
+      <div className="flex justify-center">
+        <div className="bg-white rounded-3xl shadow-md p-4 w-full max-w-4xl">
           <input
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             placeholder="جستجو..."
-            className="w-full bg-gray-100 rounded-md py-2 px-4 outline-none placeholder-gray-500 focus:ring-2 focus:ring-blue-400 transition"
+            className="w-full bg-gray-100 rounded-xl py-3 px-5 outline-none placeholder-gray-500 focus:ring-2 focus:ring-blue-400 transition"
+            spellCheck={false}
           />
         </div>
       </div>
 
+      {/* جدول محصولات */}
       <div className="flex-1 overflow-hidden">
-        <div className="no-scrollbar bg-white rounded-xl shadow-md w-full h-full overflow-y-auto p-4 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
+        <div className="bg-white rounded-xl shadow-md w-full h-full overflow-y-auto p-6 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100 no-scrollbar">
           {loading ? (
-            <div className="text-center py-20 text-gray-500">در حال بارگذاری...</div>
+            <div className="text-center py-20 text-gray-500 text-lg font-medium">
+              در حال بارگذاری...
+            </div>
           ) : error ? (
-            <div className="text-center text-red-500 py-20">{error}</div>
+            <div className="text-center text-red-600 py-20 text-lg font-medium">{error}</div>
           ) : (
-            <ProductTable products={products} columns={columns} onEdit={openModal} />
+            <ProductTable products={products} columns={columns} />
           )}
         </div>
       </div>
 
       {/* صفحه‌بندی */}
-      <div className="join my-2 flex justify-center">
+      <div className="flex justify-center gap-3 mt-4">
         <button
-          className="join-item btn"
+          className="btn btn-sm btn-outline"
           disabled={!pagination.hasPrevious || loading}
           onClick={() => goToPage(page - 1)}
           aria-label="صفحه قبل"
         >
           «
         </button>
-        <button className="join-item btn" disabled>
-          صفحه {page}
-        </button>
+        <button className="btn btn-sm btn-disabled cursor-default">{`صفحه ${page}`}</button>
         <button
-          className="join-item btn"
+          className="btn btn-sm btn-outline"
           disabled={!pagination.hasNext || loading}
           onClick={() => goToPage(page + 1)}
           aria-label="صفحه بعد"
@@ -248,11 +261,7 @@ export default function Products() {
 
       {/* مودال ویرایش */}
       {selectedProduct && (
-        <ProductEditModal
-          ref={modalRef}
-          product={selectedProduct}
-          onClose={closeModal}
-        />
+        <ProductEditModal product={selectedProduct} onClose={closeModal} />
       )}
     </div>
   );
