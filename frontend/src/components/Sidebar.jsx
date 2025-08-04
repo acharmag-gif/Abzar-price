@@ -20,7 +20,6 @@ const navItems = [
     icon: Settings,
     children: [
       { label: "مدیریت سایت‌ها", href: "/settings/sites", icon: Building2 },
-      // می‌تونی زیرمجموعه‌های بیشتر اضافه کنی
     ],
   },
 ];

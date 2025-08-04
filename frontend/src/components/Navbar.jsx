@@ -20,6 +20,7 @@ export default function Navbar() {
   const handleLogout = () => {
     localStorage.removeItem("accessToken");
     localStorage.removeItem("refreshToken");
+    localStorage.removeItem("token");
     localStorage.removeItem("user");
     navigate("/login");
   };
@@ -31,7 +32,7 @@ export default function Navbar() {
         <label tabIndex={0} className="btn btn-ghost flex items-center gap-2 cursor-pointer">
           <User className="text-zinc-700 hover:text-black transition-colors duration-200" size={20} />
           <span className="font-medium text-gray-700 select-text whitespace-nowrap">
-            {user?.name || user?.username || "کاربر"}
+            {user?.name || user?.first_name || "کاربر"}
           </span>
         </label>
 

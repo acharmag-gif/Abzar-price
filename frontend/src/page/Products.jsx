@@ -22,7 +22,7 @@ export default function Products() {
   const searchQuery = searchParams.get("search") || "";
 
   const abortControllerRef = useRef(null);
-
+  console.log(products);
   const fetchProducts = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -143,9 +143,10 @@ export default function Products() {
       accessor: "latest_company_price",
       className: "text-right w-28 min-w-[12rem] px-6",
       render: (product) => {
-        const cp = product.latest_company_price;
-        if (cp && cp.price != null) {
-          return `${formatPrice(Number(cp.price).toLocaleString())} تومان`;
+        if (product.latest_company_price?.price != null) {
+          return `${formatPrice(
+            product.latest_company_price.price.toLocaleString()
+          )} تومان`;
         }
         return "-";
       },
@@ -164,7 +165,27 @@ export default function Products() {
       accessor: "price",
       className: "text-right w-28 min-w-[12rem] px-6",
       render: (product) =>
-        product.price ? formatPrice(product.price.toLocaleString()) + " تومان" : "-",
+        product.price
+          ? formatPrice(product.price.toLocaleString()) + " تومان"
+          : "-",
+    },
+    {
+      header: "تخفیف",
+      accessor: "discount_percentage",
+      className: "text-right w-20 min-w-[12rem] px-6",
+      render: (product) => {
+        if (
+          product.regular_price != null &&
+          product.price != null &&
+          product.regular_price > product.price
+        ) {
+          const discount =
+            ((product.regular_price - product.price) / product.regular_price) *
+            100;
+          return `${discount.toFixed(1)}%`;
+        }
+        return "-";
+      },
     },
     {
       header: "وضعیت",
@@ -231,7 +252,9 @@ export default function Products() {
               در حال بارگذاری...
             </div>
           ) : error ? (
-            <div className="text-center text-red-600 py-20 text-lg font-medium">{error}</div>
+            <div className="text-center text-red-600 py-20 text-lg font-medium">
+              {error}
+            </div>
           ) : (
             <ProductTable products={products} columns={columns} />
           )}

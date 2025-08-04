@@ -174,6 +174,8 @@ class CustomUser(AbstractUser):
     
 from django.db import models
 
+from django.db import models
+
 class CompanyPrice(models.Model):
     product = models.ForeignKey('Product', on_delete=models.CASCADE, related_name="company_prices")
     price = models.DecimalField(max_digits=15, decimal_places=2)

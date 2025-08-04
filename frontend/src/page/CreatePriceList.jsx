@@ -7,8 +7,7 @@ import React, {
 } from "react";
 import axios from "../utils/axiosInstance";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
-import { debounce } from "lodash"; // نیاز به نصب: npm install lodash
-import { Loader2, X } from "lucide-react"; // نیاز به نصب: npm install lucide-react
+import { Loader2, X } from "lucide-react";
 import ProductTable from "../components/ProductTable";
 
 function CreatePriceList() {
@@ -22,13 +21,9 @@ function CreatePriceList() {
   const [searchText, setSearchText] = useState(
     searchParams.get("search") || ""
   );
-  const [page, setPage] = useState(() => {
-    const p = parseInt(searchParams.get("page"));
-    return isNaN(p) ? 1 : p;
-  });
+  const [page, setPage] = useState(() => Number(searchParams.get("page")) || 1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalProducts, setTotalProducts] = useState(0);
-
   const abortControllerRef = useRef(null);
   const pageSize = 10;
 
@@ -37,58 +32,69 @@ function CreatePriceList() {
     return storedEdits ? JSON.parse(storedEdits) : {};
   });
 
-  // بهینه‌سازی سرچ با debounce
-  const debouncedFetchProducts = useCallback(
-    debounce((brandId, page, searchText) => {
-      if (!brandId) {
-        setError("شناسه برند معتبر نیست.");
+  const fetchProducts = useCallback(async () => {
+    if (!brandId) {
+      setError("شناسه برند معتبر نیست.");
+      setProducts([]);
+      setTotalProducts(0);
+      return;
+    }
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    abortControllerRef.current = new AbortController();
+
+    setLoadingProducts(true);
+    setError(null);
+
+    try {
+      const { data } = await axios.get("/all-products/", {
+        signal: abortControllerRef.current.signal,
+        params: {
+          brand_id: Number(brandId),
+          page,
+          ...(searchText.trim() && { search: searchText.trim() }),
+        },
+      });
+
+      setTotalPages(Math.ceil(data.count / pageSize) || 1);
+      setTotalProducts(data.count || 0);
+      setProducts(data.results || []);
+
+      setEdits((prev) => {
+        const newEdits = { ...prev };
+        data.results.forEach((product) => {
+          const cartonCount = product.latest_company_price?.carton_count;
+          const isValidCartonCount =
+            cartonCount != null &&
+            cartonCount !== "" &&
+            !isNaN(Number(cartonCount));
+          newEdits[product.id] = {
+            ...newEdits[product.id],
+            in_stock: product.in_stock ?? false,
+            carton_count: isValidCartonCount ? String(cartonCount) : "",
+            disableCartonCount: isValidCartonCount,
+          };
+        });
+        localStorage.setItem(`price_list_${brandId}`, JSON.stringify(newEdits));
+        return newEdits;
+      });
+    } catch (err) {
+      if (err.name !== "CanceledError") {
+        setError(err.response?.data?.detail || "خطا در دریافت محصولات");
         setProducts([]);
         setTotalProducts(0);
-        return;
       }
-
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      abortControllerRef.current = new AbortController();
-
-      setLoadingProducts(true);
-      setError(null);
-
-      axios
-        .get("/all-products/", {
-          signal: abortControllerRef.current.signal,
-          params: {
-            brand_id: Number(brandId),
-            page,
-            ...(searchText.trim() && { search: searchText.trim() }),
-          },
-        })
-        .then(({ data }) => {
-          setTotalPages(Math.ceil(data.count / pageSize) || 1);
-          setTotalProducts(data.count || 0);
-          setProducts(data.results || []);
-        })
-        .catch((err) => {
-          if (err.name !== "CanceledError") {
-            setError(err.response?.data?.detail || "خطا در دریافت محصولات");
-            setProducts([]);
-            setTotalProducts(0);
-          }
-        })
-        .finally(() => setLoadingProducts(false));
-    }, 250),
-    []
-  );
+    } finally {
+      setLoadingProducts(false);
+    }
+  }, [brandId, page, searchText]);
 
   useEffect(() => {
-    debouncedFetchProducts(brandId, page, searchText);
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
-  }, [brandId, page, searchText, debouncedFetchProducts]);
+    fetchProducts();
+    return () => abortControllerRef.current?.abort();
+  }, [fetchProducts]);
 
   const changePage = useCallback(
     (newPage) => {
@@ -118,11 +124,14 @@ function CreatePriceList() {
   const handleEditChange = useCallback(
     (productId, field, value) => {
       setEdits((prev) => {
+        if (field === "carton_count" && prev[productId]?.disableCartonCount) {
+          return prev;
+        }
         const updated = {
           ...prev,
           [productId]: {
             ...prev[productId],
-            [field]: value,
+            [field]: field === "in_stock" ? value === "true" : value,
           },
         };
         localStorage.setItem(`price_list_${brandId}`, JSON.stringify(updated));
@@ -137,16 +146,37 @@ function CreatePriceList() {
       {
         header: "نام محصول",
         accessor: "name",
-        className: "text-right w-[40%] font-medium pr-4",
+        className: "text-right w-[30%] font-medium pr-4",
       },
       {
+        header: "موجودی",
+        className: "w-[15%] px-2 text-center",
+        render: (product) => {
+          const isInStock = edits[product.id]?.in_stock ?? false;
+
+          return (
+            <span
+              onClick={() =>
+                handleEditChange(product.id, "in_stock", String(!isInStock))
+              }
+              className={`badge cursor-pointer select-none ${
+                isInStock ? "badge-success" : "badge-error"
+              }`}
+            >
+              {isInStock ? "موجود" : "ناموجود"}
+            </span>
+          );
+        },
+      },
+
+      {
         header: "قیمت شرکت",
-        className: "w-[30%] px-2",
+        className: "w-[20%] px-2",
         render: (product) => (
           <input
             type="number"
             min="0"
-            className="border border-gray-300 rounded-lg p-1.5 w-full text-left focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-150"
+            className="border border-gray-300 rounded-lg p-1.5 w-full text-left focus:outline-none focus:ring-2 focus:ring-blue-500"
             value={edits[product.id]?.price || ""}
             onChange={(e) =>
               handleEditChange(product.id, "price", e.target.value)
@@ -157,17 +187,22 @@ function CreatePriceList() {
       },
       {
         header: "تعداد در کارتن",
-        className: "w-[30%] px-2",
+        className: "w-[20%] px-2",
         render: (product) => (
           <input
             type="number"
             min="0"
-            className="border border-gray-300 rounded-lg p-1.5 w-full text-left focus:outline-none focus:ring-2 focus:ring-blue-500 transition duration-150"
+            className={`border border-gray-300 rounded-lg p-1.5 w-full text-left focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+              edits[product.id]?.disableCartonCount
+                ? "bg-gray-200 text-gray-500 cursor-not-allowed"
+                : ""
+            }`}
             value={edits[product.id]?.carton_count || ""}
             onChange={(e) =>
               handleEditChange(product.id, "carton_count", e.target.value)
             }
             placeholder="تعداد"
+            disabled={edits[product.id]?.disableCartonCount}
           />
         ),
       },
@@ -179,14 +214,12 @@ function CreatePriceList() {
     const editedProducts = Object.entries(edits).filter(
       ([product_id, val]) =>
         val.price &&
-        val.carton_count &&
         !isNaN(Number(val.price)) &&
-        !isNaN(Number(val.carton_count)) &&
         products.some((p) => p.id === Number(product_id))
     );
 
-    if (editedProducts.length === 0) {
-      alert("لطفا حداقل یک محصول را با اطلاعات کامل (قیمت و تعداد) وارد کنید.");
+    if (!editedProducts.length) {
+      alert("لطفا حداقل یک محصول با قیمت معتبر وارد کنید.");
       return;
     }
 
@@ -196,7 +229,8 @@ function CreatePriceList() {
           const payload = {
             product_id: Number(product_id),
             price: Number(data.price),
-            carton_count: Number(data.carton_count),
+            in_stock: Boolean(data.in_stock),
+            carton_count: data.carton_count ? Number(data.carton_count) : null,
             brand_id: Number(brandId),
           };
           return axios
@@ -210,19 +244,20 @@ function CreatePriceList() {
         })
       );
 
-      const errors = results.filter((res) => res?.error);
-      if (errors.length > 0) {
+      const errors = results.filter((res) => res.error);
+      if (errors.length) {
         console.error("خطاها:", errors);
-        alert("بعضی محصولات با خطا مواجه شدند. لطفا کنسول را بررسی کنید.");
-      } else {
-        alert("لیست قیمت با موفقیت ارسال شد.");
-        localStorage.removeItem(`price_list_${brandId}`);
-        setEdits({});
-        navigate(`/create-price-list`);
+        alert("بعضی محصولات با خطا مواجه شدند.");
+        return;
       }
+
+      alert("لیست قیمت با موفقیت ارسال شد.");
+      localStorage.removeItem(`price_list_${brandId}`);
+      setEdits({});
+      navigate(`/create-price-list`);
     } catch (err) {
       console.error("خطای کلی:", err);
-      alert("ارسال اطلاعات با خطا مواجه شد. لطفا دوباره تلاش کنید.");
+      alert("خطا در ارسال اطلاعات.");
     }
   }, [edits, products, brandId, navigate]);
 
@@ -257,7 +292,7 @@ function CreatePriceList() {
         </div>
       )}
       {error && <p className="text-red-600 mb-4 text-sm">{error}</p>}
-      {!loadingProducts && !error && products.length === 0 && (
+      {!loadingProducts && !error && !products.length && (
         <p className="text-gray-600 mb-4 text-sm">محصولی یافت نشد.</p>
       )}
       {!loadingProducts && products.length > 0 && (
@@ -294,7 +329,7 @@ function CreatePriceList() {
 
       <button
         onClick={handleSubmit}
-        disabled={loadingProducts || products.length === 0}
+        disabled={loadingProducts || !products.length}
         className="w-full sm:w-auto bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition duration-150 text-sm"
       >
         ارسال لیست قیمت

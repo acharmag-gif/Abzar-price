@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router-dom"; // تغییر به react-router-dom
-import axios from "axios";
+import { useNavigate } from "react-router-dom";
+import { useDispatch, useSelector } from "react-redux";
+import { loginUser, sendOtp, verifyOtp } from "../redux/authSlice"; // مسیر authSlice رو درست کن
 import { Lock, Smartphone } from "lucide-react";
 
 export default function LoginForm() {
@@ -18,6 +19,8 @@ export default function LoginForm() {
     reset,
   } = useForm();
 
+  const dispatch = useDispatch();
+  const { loading, error } = useSelector((state) => state.auth);
   const navigate = useNavigate();
 
   // Timer for OTP resend cooldown
@@ -32,34 +35,12 @@ export default function LoginForm() {
   // Password login handler
   const onPasswordLogin = async (data) => {
     try {
-      const res = await axios.post(
-        "http://localhost:8000/api/login/",
-        {
-          username: data.username,
-          password: data.password,
-        },
-        {
-          headers: {
-            "Content-Type": "application/json",
-            // اگر نیاز به توکن یا چیز دیگه داشتی:
-            // Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      console.log("Login response:", res.data);
-      localStorage.setItem("token", res.data.access);
-      localStorage.setItem("refreshToken", res.data.refresh);
-      localStorage.setItem("user", JSON.stringify(res.data.user));
-      console.log("Before navigate");
+      await dispatch(loginUser({ username: data.username, password: data.password })).unwrap();
       navigate("/dashboard", { replace: true });
-      console.log("After navigate");
-    } catch (error) {
-      console.error("Error response:", error.response?.data);
+    } catch (err) {
       setError("password", {
         type: "manual",
-        message:
-          error.response?.data?.detail || "نام کاربری یا رمز عبور اشتباه است",
+        message: err || "نام کاربری یا رمز عبور اشتباه است",
       });
     }
   };
@@ -68,16 +49,15 @@ export default function LoginForm() {
   const onSendOtp = async (data, event) => {
     event.preventDefault();
     try {
-      await axios.post("/api/send-otp", { phone: data.phone });
+      await dispatch(sendOtp(data.phone)).unwrap();
       setPhoneForOtp(data.phone);
       setOtpSent(true);
       setOtpCooldown(60);
       reset({ phone: data.phone });
-    } catch (error) {
-      console.error("Error response:", error.response?.data);
+    } catch (err) {
       setError("phone", {
         type: "manual",
-        message: error.response?.data?.message || "ارسال کد موفق نبود",
+        message: err || "ارسال کد موفق نبود",
       });
     }
   };
@@ -86,26 +66,19 @@ export default function LoginForm() {
   const onVerifyOtp = async (data, event) => {
     event.preventDefault();
     try {
-      const res = await axios.post("/api/verify-otp", {
-        phone: phoneForOtp,
-        otp: data.otp,
-      });
-      console.log("Verify OTP response:", res.data);
-      localStorage.setItem("token", res.data.access);
-      localStorage.setItem("user", JSON.stringify(res.data.user));
+      await dispatch(verifyOtp({ phone: phoneForOtp, otp: data.otp })).unwrap();
       navigate("/dashboard", { replace: true });
-    } catch (error) {
-      console.error("Error response:", error.response?.data);
+    } catch (err) {
       setError("otp", {
         type: "manual",
-        message: error.response?.data?.message || "کد تایید اشتباه است",
+        message: err || "کد تأیید اشتباه است",
       });
     }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-gray-200 p-4 sm:p-6 md:p-8">
-      <div className="w-full max-w-5xl min-h-h-[650px] bg-white/90 backdrop-blur-lg rounded-2xl shadow-2xl border border-gray-100 flex flex-col md:flex-row overflow-hidden transition-all duration-300">
+      <div className="w-full max-w-5xl min-h-[650px] bg-white/90 backdrop-blur-lg rounded-2xl shadow-2xl border border-gray-100 flex flex-col md:flex-row overflow-hidden transition-all duration-300">
         {/* Left image section */}
         <div
           className="hidden md:block w-1/2 bg-cover bg-center"
@@ -148,9 +121,16 @@ export default function LoginForm() {
               }`}
             >
               <Smartphone size={18} />
-              ورود با کد تایید
+              ورود با کد تأیید
             </div>
           </div>
+
+          {/* Error display */}
+          {error && (
+            <div className="text-red-500 text-sm bg-red-100 p-2 rounded-md mb-4 text-center">
+              {error}
+            </div>
+          )}
 
           {/* Form container with fixed height */}
           <div className="flex flex-col min-h-[400px]">
@@ -207,10 +187,10 @@ export default function LoginForm() {
 
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || loading}
                   className="bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 active:scale-95 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                 >
-                  ورود
+                  {loading ? "در حال ورود..." : "ورود"}
                 </button>
 
                 <div className="flex gap-6 justify-end text-sm text-gray-600">
@@ -264,12 +244,14 @@ export default function LoginForm() {
 
                     <button
                       type="submit"
-                      disabled={isSubmitting || otpCooldown > 0}
+                      disabled={isSubmitting || loading || otpCooldown > 0}
                       className="bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 active:scale-95 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                     >
                       {otpCooldown > 0
                         ? `ارسال مجدد کد (${otpCooldown}s)`
-                        : "ارسال کد تایید"}
+                        : loading
+                        ? "در حال ارسال..."
+                        : "ارسال کد تأیید"}
                     </button>
                   </form>
                 )}
@@ -281,18 +263,18 @@ export default function LoginForm() {
                     noValidate
                   >
                     <p className="text-center mb-4 text-gray-600 text-sm font-medium">
-                      کد تایید برای شماره {phoneForOtp} ارسال شد
+                      کد تأیید برای شماره {phoneForOtp} ارسال شد
                     </p>
 
                     <div>
                       <input
                         type="text"
-                        placeholder="کد تایید (OTP)"
+                        placeholder="کد تأیید (OTP)"
                         {...register("otp", {
-                          required: "کد تایید الزامی است",
+                          required: "کد تأیید الزامی است",
                           pattern: {
                             value: /^\d{4,6}$/,
-                            message: "کد تایید نامعتبر است",
+                            message: "کد تأیید نامعتبر است",
                           },
                         })}
                         className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white/50 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200 text-sm text-right font-medium"
@@ -307,10 +289,10 @@ export default function LoginForm() {
 
                     <button
                       type="submit"
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || loading}
                       className="bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 active:scale-95 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                     >
-                      تایید و ورود
+                      {loading ? "در حال تأیید..." : "تأیید و ورود"}
                     </button>
 
                     <button

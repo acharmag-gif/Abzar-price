@@ -1,7 +1,7 @@
 import { Navigate, Outlet } from "react-router-dom";
 
 export default function ProtectedRoute() {
-  const isAuthenticated = Boolean(localStorage.getItem("token")); // یا هر روش چک لاگین خودت
+  const isAuthenticated = Boolean(localStorage.getItem("accessToken"));
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;

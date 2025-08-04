@@ -51,31 +51,30 @@ export default function ProductEditModal({ product, onClose }) {
 
   const validateForm = () => {
     if (!formData.name) return setError("نام محصول الزامی است.");
+
     if (
       !formData.regular_price ||
       isNaN(parseFloat(formData.regular_price)) ||
       parseFloat(formData.regular_price) <= 0
     )
       return setError("قیمت اصلی باید یک عدد مثبت باشد.");
+
     if (
-      formData.sale_price &&
+      formData.sale_price !== "" &&
       (isNaN(parseFloat(formData.sale_price)) ||
         parseFloat(formData.sale_price) < 0)
     )
       return setError("قیمت فروش باید یک عدد مثبت یا خالی باشد.");
-    if (
-      formData.stock_quantity &&
-      (isNaN(parseInt(formData.stock_quantity)) ||
-        parseInt(formData.stock_quantity) < 0)
-    )
-      return setError("تعداد موجودی باید عدد صحیح مثبت باشد.");
-    return true;
-  };
 
-  const getCookie = (name) => {
-    const value = `; ${document.cookie}`;
-    const parts = value.split(`; ${name}=`);
-    if (parts.length === 2) return parts.pop().split(";").shift();
+    if (
+      formData.stock_status === "instock" &&
+      (!formData.stock_quantity ||
+        isNaN(parseInt(formData.stock_quantity)) ||
+        parseInt(formData.stock_quantity) < 1)
+    )
+      return setError("تعداد موجودی باید حداقل 1 باشد.");
+
+    return true;
   };
 
   const handleSubmit = async (e) => {
@@ -85,11 +84,19 @@ export default function ProductEditModal({ product, onClose }) {
 
     setLoading(true);
 
+    const controller = new AbortController();
+    let timeoutId; // ❗️ در اینجا تعریف شود
+
     try {
       const payload = {
         name: formData.name,
         regular_price: formData.regular_price.toString(),
-        sale_price: formData.sale_price ? formData.sale_price.toString() : "",
+        sale_price:
+          formData.sale_price !== null &&
+          formData.sale_price !== undefined &&
+          formData.sale_price !== ""
+            ? formData.sale_price.toString()
+            : "",
         stock_status: formData.stock_status,
         stock_quantity:
           formData.stock_status === "outofstock"
@@ -102,20 +109,11 @@ export default function ProductEditModal({ product, onClose }) {
         sku: product.sku || "",
       };
 
-      // تنظیم timeout برای جلوگیری از انتظار طولانی
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
+      timeoutId = setTimeout(() => controller.abort(), 10000); // ❗️ مقداردهی اینجا
 
       const response = await axios.put(
-        `http://localhost:8000/api/products/${product.id}/update-sync/`,
-        payload,
-        {
-          headers: {
-            "Content-Type": "application/json",
-          },
-          signal: controller.signal,
-          withCredentials: true,
-        }
+        `/products/${product.id}/update-sync/`,
+        payload
       );
 
       clearTimeout(timeoutId);
@@ -123,7 +121,7 @@ export default function ProductEditModal({ product, onClose }) {
       console.log("Update successful:", response.data);
       onClose();
     } catch (err) {
-      clearTimeout(timeoutId);
+      clearTimeout(timeoutId); // ❗️ بدون ارور اجرا میشه چون timeoutId تعریف شده
       console.error("Update error:", err);
 
       if (err.code === "ERR_NETWORK") {

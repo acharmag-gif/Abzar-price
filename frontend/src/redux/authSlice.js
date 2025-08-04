@@ -27,12 +27,46 @@ export const loginUser = createAsyncThunk(
   }
 );
 
+export const sendOtp = createAsyncThunk(
+  "auth/sendOtp",
+  async (phone, { rejectWithValue }) => {
+    try {
+      await axios.post("/send-otp/", { phone });
+      return phone;
+    } catch (error) {
+      console.error("sendOtp error:", error.response?.data?.message || error.message);
+      return rejectWithValue(error.response?.data?.message || "ارسال کد موفق نبود");
+    }
+  }
+);
+
+export const verifyOtp = createAsyncThunk(
+  "auth/verifyOtp",
+  async ({ phone, otp }, { rejectWithValue }) => {
+    try {
+      const response = await axios.post("/verify-otp/", { phone, otp });
+      if (!response.data.access) {
+        throw new Error("توکن دسترسی دریافت نشد");
+      }
+      localStorage.setItem("accessToken", response.data.access);
+      localStorage.setItem("user", JSON.stringify(response.data.user || null));
+      return {
+        access: response.data.access,
+        user: response.data.user || null,
+      };
+    } catch (error) {
+      console.error("verifyOtp error:", error.response?.data?.message || error.message);
+      return rejectWithValue(error.response?.data?.message || "کد تأیید اشتباه است");
+    }
+  }
+);
+
 export const fetchUserProfile = createAsyncThunk(
   "auth/fetchUserProfile",
   async (_, { rejectWithValue }) => {
     try {
       const response = await axios.get("/profile/");
-      localStorage.setItem("user", JSON.stringify(response.data)); // آپدیت user در localStorage
+      localStorage.setItem("user", JSON.stringify(response.data));
       return response.data;
     } catch (error) {
       console.error("fetchUserProfile error:", error);
@@ -59,7 +93,7 @@ export const refreshToken = createAsyncThunk(
       localStorage.setItem("accessToken", response.data.access);
       return response.data.access;
     } catch (error) {
-      console.error("refreshToken error:", error.response?.data?.detail || "خطا در تمدید توکن");
+      console.error("refreshToken error:", error.response?.data?.detail || error.message);
       return rejectWithValue(error.response?.data?.detail || "خطا در تمدید توکن");
     }
   }
@@ -113,6 +147,31 @@ const authSlice = createSlice({
         state.isAuthenticated = true;
       })
       .addCase(loginUser.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      .addCase(sendOtp.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(sendOtp.fulfilled, (state) => {
+        state.loading = false;
+      })
+      .addCase(sendOtp.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      .addCase(verifyOtp.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(verifyOtp.fulfilled, (state, action) => {
+        state.loading = false;
+        state.accessToken = action.payload.access;
+        state.user = action.payload.user;
+        state.isAuthenticated = true;
+      })
+      .addCase(verifyOtp.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
       })

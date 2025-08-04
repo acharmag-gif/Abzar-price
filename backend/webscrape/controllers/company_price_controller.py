@@ -15,15 +15,19 @@ def add_company_price_view(request):
         price = data.get('price')
         carton_count = data.get('carton_count')
 
-        if not (product_id and price is not None and carton_count is not None):
-            return JsonResponse({'error': 'Missing required fields'}, status=400)
+        if product_id is None or price is None:
+            return JsonResponse({'error': 'Missing required fields: product_id and price are required'}, status=400)
 
         product = Product.objects.get(id=product_id)
-        record = add_or_update_company_price(product, price, carton_count)
+        carton_count_val = carton_count if carton_count is not None else 0
+
+        record = add_or_update_company_price(product, price, carton_count_val)
         return JsonResponse({'success': True, 'id': record.id}, status=201)
 
     except Product.DoesNotExist:
         return JsonResponse({'error': 'Product not found'}, status=404)
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=400)
 
@@ -51,7 +55,16 @@ def get_company_prices_by_brand(request, brand_id):
                 'created_at': price.created_at.isoformat()
             })
 
-        return JsonResponse({'brand': brand.name, 'products': result})
+        products_list = [
+            {
+                'product_id': pid,
+                'product_name': info['product_name'],
+                'prices': info['prices']
+            }
+            for pid, info in result.items()
+        ]
+
+        return JsonResponse({'brand': brand.name, 'products': products_list})
 
     except Brand.DoesNotExist:
         return JsonResponse({'error': 'Brand not found'}, status=404)
