@@ -3,9 +3,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from webscrape.controllers import woo_controller, torob_controller
 from webscrape.controllers.product_controller import get_filtered_products_controller
 from webscrape.controllers.singel_Product import get_product_detail_controller
-from webscrape.controllers.update_product_controller import (
-    update_product_and_sync_woocommerce,
-)
+from webscrape.controllers.update_product_controller import ProductUpdateSyncAPIView
 from webscrape.controllers.woo_scraping_controller import ProductScrapeAPIView
 from webscrape.controllers.web_seclector_controller import (
     SelectorConfigListCreateAPIView,
@@ -45,9 +43,9 @@ urlpatterns = [
     path("all-products/", get_filtered_products_controller, name="api_products"),
     path("products/<int:pk>/", get_product_detail_controller, name="product_detail"),
     path(
-        "products/<int:pk>/update-sync/",
-        update_product_and_sync_woocommerce,
-        name="product_update_sync",
+        "products/update-sync/",
+        ProductUpdateSyncAPIView.as_view(),
+        name="product-update-sync",
     ),
     # Web Selector Configs
     path(

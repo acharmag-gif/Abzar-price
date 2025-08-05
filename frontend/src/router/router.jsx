@@ -12,6 +12,7 @@ import SitesSettings from "../page/SitesSettings";
 import LoginForm from "../page/Login";
 import Signup from "../page/signup";
 import ProtectedRoute from "../utils/ProtectedRoute";
+import SelectorConfigPage from "../page/SelectorConfigPage";
 
 const router = createBrowserRouter([
   {
@@ -35,6 +36,7 @@ const router = createBrowserRouter([
           { path: "products/:id", element: <ProductDetail /> },
           { path: "users", element: <Users /> },
           { path: "settings", element: <Settings /> },
+          { path: "settings/SelectorConfig", element: <SelectorConfigPage /> },
           { path: "settings/sites", element: <SitesSettings /> },
           { path: "create-price-list", element: <CompanyPriceList /> },
           { path: "create-price-list/:brandId", element: <CreatePriceList /> },

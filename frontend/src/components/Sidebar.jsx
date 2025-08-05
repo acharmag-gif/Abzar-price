@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { href, Link, useLocation } from "react-router-dom";
 import {
   Gauge,
   ShoppingCart,
@@ -8,6 +8,7 @@ import {
   Menu,
   ChevronDown,
   Building2,
+  LucideFileOutput,
 } from "lucide-react";
 
 const navItems = [
@@ -20,6 +21,7 @@ const navItems = [
     icon: Settings,
     children: [
       { label: "مدیریت سایت‌ها", href: "/settings/sites", icon: Building2 },
+      { label: "استخراج قیمت", href: "/settings/SelectorConfig", icon: LucideFileOutput },
     ],
   },
 ];

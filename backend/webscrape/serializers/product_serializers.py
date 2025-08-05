@@ -1,33 +1,37 @@
 from rest_framework import serializers
-from ..models import Product, Category, Brand, Tag, ProductPriceHistory
-from ..models import Site  # اضافه کردن ایمپورت مدل Site
-from ..models import CompanyPrice
+from ..models import Product, Category, Brand, Tag, ProductPriceHistory, Site, CompanyPrice
 from .offer_serializers import OfferSerializer
+
 
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
         fields = ["id", "site", "woo_id", "name", "slug"]
 
+
 class BrandSerializer(serializers.ModelSerializer):
     class Meta:
         model = Brand
         fields = ["id", "site", "woo_id", "name", "slug"]
+
 
 class TagSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tag
         fields = ["id", "site", "woo_id", "name", "slug"]
 
+
 class ProductPriceHistorySerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductPriceHistory
         fields = ["price", "recorded_at"]
 
+
 class CompanyPriceSerializer(serializers.ModelSerializer):
     class Meta:
         model = CompanyPrice
         fields = ["id", "price", "carton_count", "created_at"]
+
 
 class ProductSerializer(serializers.ModelSerializer):
     categories = CategorySerializer(many=True, read_only=True)
@@ -36,14 +40,16 @@ class ProductSerializer(serializers.ModelSerializer):
     price_history = ProductPriceHistorySerializer(many=True, read_only=True)
     offers = OfferSerializer(many=True, read_only=True)
     latest_company_price = serializers.SerializerMethodField()
-    site_id = serializers.IntegerField(source='site.id', read_only=True)  # اضافه کردن فیلد site_id
+    site_id = serializers.IntegerField(source="site.id", read_only=True)  # حفظ شده
+    site_name = serializers.SerializerMethodField()  # اضافه شده
 
     class Meta:
         model = Product
         fields = [
             "id",
             "site",
-            "site_id",  # اضافه شده
+            "site_id",
+            "site_name",  # اضافه شده
             "woo_id",
             "name",
             "permalink",
@@ -64,127 +70,149 @@ class ProductSerializer(serializers.ModelSerializer):
             "latest_company_price",
         ]
 
+    def get_site_name(self, obj):
+        return obj.site.name if obj.site else None
+
     def get_latest_company_price(self, obj):
         latest = obj.company_prices.order_by("-created_at").first()
         if latest:
             return CompanyPriceSerializer(latest).data
         return None
 
+
 class ProductUpdateSerializer(serializers.ModelSerializer):
+    site_id = serializers.IntegerField(write_only=True, required=True)
+    woo_id = serializers.IntegerField(required=True)
+
     brand = serializers.PrimaryKeyRelatedField(
-        queryset=Brand.objects.all(),
-        required=False,
-        allow_null=True,
+        queryset=Brand.objects.all(), required=False, allow_null=True
     )
     categories = serializers.PrimaryKeyRelatedField(
-        queryset=Category.objects.all(),
-        many=True,
-        required=False,
+        queryset=Category.objects.all(), many=True, required=False
     )
     tags = serializers.PrimaryKeyRelatedField(
-        queryset=Tag.objects.all(),
-        many=True,
-        required=False,
+        queryset=Tag.objects.all(), many=True, required=False
     )
-    site_id = serializers.IntegerField(required=False)  # اضافه کردن فیلد site_id
 
     class Meta:
         model = Product
         fields = [
             "woo_id",
             "name",
-            "permalink",
-            "type",
-            "sku",
-            "price",
             "regular_price",
             "sale_price",
             "stock_status",
             "stock_quantity",
-            "image_url",
+            "status",
+            "site_id",
+            "brand",
+            "categories",
+            "tags",
+        ]
+        extra_kwargs = {
+            "name": {"required": False},
+            "regular_price": {"required": False},
+            "sale_price": {"required": False},
+            "stock_status": {"required": False},
+            "stock_quantity": {"required": False},
+            "status": {"required": False},
+            "site_id": {"write_only": True},
+        }
+
+    def validate(self, data):
+        updatable_fields = [
+            "name",
+            "regular_price",
+            "sale_price",
+            "stock_status",
+            "stock_quantity",
             "status",
             "brand",
             "categories",
             "tags",
-            "site_id",  # اضافه شده
         ]
-        extra_kwargs = {
-            'site_id': {'write_only': True}  # فقط برای نوشتن
-        }
 
-    def validate(self, data):
-        """
-        اعتبارسنجی پیشرفته برای داده‌های محصول
-        """
-        # اعتبارسنجی قیمت‌ها
-        if 'regular_price' in data:
+        if not any(field in data for field in updatable_fields):
+            raise serializers.ValidationError(
+                {
+                    "detail": "حداقل یکی از فیلدهای قابل ویرایش باید در درخواست وجود داشته باشد."
+                }
+            )
+
+        if "regular_price" in data and data["regular_price"] is not None:
             try:
-                if float(data['regular_price']) <= 0:
-                    raise serializers.ValidationError({
-                        'regular_price': 'قیمت اصلی باید بزرگتر از صفر باشد.'
-                    })
+                if float(data["regular_price"]) <= 0:
+                    raise serializers.ValidationError(
+                        {"regular_price": "قیمت اصلی باید بزرگتر از صفر باشد."}
+                    )
             except (TypeError, ValueError):
-                raise serializers.ValidationError({
-                    'regular_price': 'مقدار قیمت اصلی نامعتبر است.'
-                })
+                raise serializers.ValidationError(
+                    {"regular_price": "مقدار قیمت اصلی نامعتبر است."}
+                )
 
-        if 'sale_price' in data and data['sale_price'] is not None:
+        if "sale_price" in data and data["sale_price"] is not None:
             try:
-                if float(data['sale_price']) < 0:
-                    raise serializers.ValidationError({
-                        'sale_price': 'قیمت فروش نمی‌تواند منفی باشد.'
-                    })
+                if float(data["sale_price"]) < 0:
+                    raise serializers.ValidationError(
+                        {"sale_price": "قیمت فروش نمی‌تواند منفی باشد."}
+                    )
             except (TypeError, ValueError):
-                raise serializers.ValidationError({
-                    'sale_price': 'مقدار قیمت فروش نامعتبر است.'
-                })
+                raise serializers.ValidationError(
+                    {"sale_price": "مقدار قیمت فروش نامعتبر است."}
+                )
 
-        # اعتبارسنجی موجودی
-        if 'stock_quantity' in data:
+        if (
+            "regular_price" in data
+            and "sale_price" in data
+            and data["sale_price"] is not None
+        ):
+            if float(data["sale_price"]) > float(data["regular_price"]):
+                raise serializers.ValidationError(
+                    {"sale_price": "قیمت فروش نمی‌تواند بیشتر از قیمت اصلی باشد."}
+                )
+
+        if "stock_quantity" in data and data["stock_quantity"] is not None:
             try:
-                if int(data['stock_quantity']) < 0:
-                    raise serializers.ValidationError({
-                        'stock_quantity': 'تعداد موجودی نمی‌تواند منفی باشد.'
-                    })
+                if int(data["stock_quantity"]) < 0:
+                    raise serializers.ValidationError(
+                        {"stock_quantity": "تعداد موجودی نمی‌تواند منفی باشد."}
+                    )
             except (TypeError, ValueError):
-                raise serializers.ValidationError({
-                    'stock_quantity': 'مقدار موجودی نامعتبر است.'
-                })
+                raise serializers.ValidationError(
+                    {"stock_quantity": "مقدار موجودی نامعتبر است."}
+                )
 
-        # اعتبارسنجی سایت
-        if 'site_id' in data:
+        if "site_id" in data:
             try:
-                site = Site.objects.get(id=data['site_id'])
+                site = Site.objects.get(id=data["site_id"])
                 if not site.is_active:
-                    raise serializers.ValidationError({
-                        'site_id': 'سایت مورد نظر غیرفعال است.'
-                    })
+                    raise serializers.ValidationError(
+                        {"site_id": "سایت مورد نظر غیرفعال است."}
+                    )
             except Site.DoesNotExist:
-                raise serializers.ValidationError({
-                    'site_id': 'سایت مورد نظر یافت نشد.'
-                })
+                raise serializers.ValidationError(
+                    {"site_id": "سایت مورد نظر یافت نشد."}
+                )
 
         return data
 
     def update(self, instance, validated_data):
-        """
-        به‌روزرسانی محصول با مدیریت روابط
-        """
-        # مدیریت سایت
-        if 'site_id' in validated_data:
-            instance.site_id = validated_data.pop('site_id')
+        site_id = validated_data.pop("site_id", None)
+        if site_id:
+            instance.site_id = site_id
 
-        # مدیریت روابط ManyToMany
-        categories = validated_data.pop('categories', None)
-        tags = validated_data.pop('tags', None)
+        categories = validated_data.pop("categories", None)
+        tags = validated_data.pop("tags", None)
 
-        # به‌روزرسانی فیلدهای معمولی
+        brand = validated_data.pop("brand", None)
+        if brand is not None:
+            instance.brand = brand
+
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
 
         instance.save()
 
-        # به‌روزرسانی روابط
         if categories is not None:
             instance.categories.set(categories)
         if tags is not None:
@@ -193,22 +221,15 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
         return instance
 
     def create(self, validated_data):
-        """
-        ایجاد محصول جدید با مدیریت روابط
-        """
-        # مدیریت سایت
-        site_id = validated_data.pop('site_id', None)
+        site_id = validated_data.pop("site_id", None)
         if site_id:
-            validated_data['site_id'] = site_id
+            validated_data["site_id"] = site_id
 
-        # مدیریت روابط ManyToMany
-        categories = validated_data.pop('categories', [])
-        tags = validated_data.pop('tags', [])
+        categories = validated_data.pop("categories", [])
+        tags = validated_data.pop("tags", [])
 
-        # ایجاد محصول
         product = Product.objects.create(**validated_data)
 
-        # تنظیم روابط
         product.categories.set(categories)
         product.tags.set(tags)
 
