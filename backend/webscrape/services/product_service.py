@@ -1,53 +1,72 @@
 from django.db.models import Q
-from ..models import Product
+from ..models import Product, Site
 
 def filter_products(filters):
-    # استفاده از select_related برای کاهش کوئری‌های اضافی
-    queryset = Product.objects.select_related('brand').all()
+    filters = filters or {}
 
-    # فیلتر برند بر اساس brand_id
-    if filters.get("brand_id"):
+    # بررسی پارامتر جدید reference_only
+    reference_only = filters.get("reference_only", False)
+
+    queryset = (
+        Product.objects.select_related("brand", "site")
+        .prefetch_related("categories", "tags", "company_prices")
+    )
+
+    if reference_only:
         try:
-            queryset = queryset.filter(brand__id=int(filters["brand_id"]))
-        except ValueError:
+            reference_site = Site.objects.get(is_reference=True)
+            queryset = queryset.filter(site=reference_site)
+        except Site.DoesNotExist:
+            return Product.objects.none()  # اگه سایت مرجع وجود نداره، هیچ محصولی برنگردون
+    else:
+        queryset = queryset.all()
+
+    if brand_id := filters.get("brand_id"):
+        try:
+            brand_id = int(brand_id)
+            queryset = queryset.filter(brand_id=brand_id)
+        except (ValueError, TypeError):
             pass
 
-    # فیلتر دسته‌بندی
-    if filters.get("category"):
-        queryset = queryset.filter(categories__slug=filters["category"])
+    if category_slug := filters.get("category"):
+        queryset = queryset.filter(categories__slug=category_slug)
 
-    # فیلتر قیمت
-    if filters.get("min_price"):
+    if min_price := filters.get("min_price"):
         try:
-            queryset = queryset.filter(price__gte=float(filters["min_price"]))
-        except ValueError:
+            min_price = float(min_price)
+            queryset = queryset.filter(price__gte=min_price)
+        except (ValueError, TypeError):
             pass
 
-    if filters.get("max_price"):
+    if max_price := filters.get("max_price"):
         try:
-            queryset = queryset.filter(price__lte=float(filters["max_price"]))
-        except ValueError:
+            max_price = float(max_price)
+            queryset = queryset.filter(price__lte=max_price)
+        except (ValueError, TypeError):
             pass
 
-    # فقط محصولاتی که موجودند
     if filters.get("in_stock") == "true":
         queryset = queryset.filter(stock_quantity__gt=0, stock_status="instock")
 
-    # سرچ دقیق با هر کلمه
-    if filters.get("search"):
-        search = filters["search"].strip()
-        if search:
-            words = search.split()
+    search_query = filters.get("search", "")
+    if search_query and isinstance(search_query, str):
+        search_query = search_query.strip()
+        if search_query:
+            words = search_query.split()
             query = Q()
             for word in words:
-                word_query = (
-                    Q(name__icontains=word) |
-                    Q(sku__icontains=word) |
-                    Q(brand__name__icontains=word) |
-                    Q(categories__name__icontains=word) |
-                    Q(tags__name__icontains=word)
+                query |= (
+                    Q(name__icontains=word)
+                    | Q(sku__icontains=word)
+                    | Q(brand__name__icontains=word)
+                    | Q(categories__name__icontains=word)
+                    | Q(tags__name__icontains=word)
                 )
-                query &= word_query
             queryset = queryset.filter(query)
+
+    if sku := filters.get("sku"):
+        sku = sku.strip()
+        if sku:
+            queryset = queryset.filter(sku__icontains=sku)
 
     return queryset.distinct().order_by("-id")

@@ -1,5 +1,5 @@
-// SiteModal.js
 import React, { useState, useEffect } from "react";
+import PropTypes from "prop-types";
 
 const DEFAULT_FORM = {
   id: null,
@@ -8,14 +8,33 @@ const DEFAULT_FORM = {
   consumer_key: "",
   consumer_secret: "",
   is_active: true,
+  is_reference: false,
 };
 
-const SiteModal = ({ showModal, onClose, onSubmit, initialData }) => {
+const SiteModal = ({
+  showModal,
+  onClose,
+  onSubmit,
+  initialData,
+  disableReferenceOption,
+}) => {
   const [form, setForm] = useState(DEFAULT_FORM);
   const [error, setError] = useState(null);
 
+  // اعتبارسنجی URL
+  const isValidUrl = (url) => {
+    const pattern =
+      /^(https?:\/\/)?([\w\d-]+\.)+[\w\d]{2,}(:\d+)?([\/-a-z\d%_.~+]*)*(\?[;&a-z\d%_.~+=-]*)?(#[-a-z\d_]*)?$/i;
+    return pattern.test(url);
+  };
+
   useEffect(() => {
-    setForm(initialData || DEFAULT_FORM);
+    setForm({
+      ...DEFAULT_FORM,
+      ...initialData,
+      is_active: initialData?.is_active ?? true,
+      is_reference: initialData?.is_reference ?? false,
+    });
     setError(null);
   }, [initialData, showModal]);
 
@@ -31,9 +50,29 @@ const SiteModal = ({ showModal, onClose, onSubmit, initialData }) => {
     e.preventDefault();
     setError(null);
 
+    // اعتبارسنجی URL
+    const isValidUrl = (url) => {
+      const pattern =
+        /^(https?:\/\/)?([\w\d-]+\.)+[\w\d]{2,}(:\d+)?([\/-a-z\d%_.~+]*)*(\?[;&a-z\d%_.~+=-]*)?(#[-a-z\d_]*)?$/i;
+      return pattern.test(url);
+    };
+
+    if (!isValidUrl(form.domain)) {
+      setError("لطفاً یک آدرس سایت معتبر (مثل https://example.com) وارد کنید.");
+      return;
+    }
+
+    // هشدار برای غیرمرجع کردن
+    if (initialData?.is_reference && !form.is_reference) {
+      const confirm = window.confirm(
+        "با غیرفعال کردن سایت مرجع، هیچ سایتی به عنوان مرجع باقی نخواهد ماند. ادامه می‌دهید؟"
+      );
+      if (!confirm) return;
+    }
+
     try {
       await onSubmit(form);
-      onClose(); // موفقیت‌آمیز: مودال بسته میشه
+      onClose();
     } catch (err) {
       console.error("Site submission error:", err);
       setError(
@@ -46,19 +85,28 @@ const SiteModal = ({ showModal, onClose, onSubmit, initialData }) => {
   const isEditing = form?.id !== null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      role="dialog"
+      aria-labelledby="modal-title"
+      aria-modal="true"
+    >
       <div className="bg-white p-6 rounded-lg shadow-xl w-full max-w-md">
-        <h2 className="text-xl font-bold mb-4 text-gray-800">
+        <h2 id="modal-title" className="text-xl font-bold mb-4 text-gray-800">
           {isEditing ? "ویرایش سایت" : "افزودن سایت جدید"}
         </h2>
 
         <form onSubmit={handleSubmitInternal} className="space-y-4">
           {/* نام سایت */}
           <div>
-            <label className="block mb-1 text-sm font-medium text-gray-700">
+            <label
+              htmlFor="name"
+              className="block mb-1 text-sm font-medium text-gray-700"
+            >
               نام سایت <span className="text-red-500">*</span>
             </label>
             <input
+              id="name"
               type="text"
               value={form.name}
               onChange={handleChange("name")}
@@ -70,10 +118,14 @@ const SiteModal = ({ showModal, onClose, onSubmit, initialData }) => {
 
           {/* دامنه سایت */}
           <div>
-            <label className="block mb-1 text-sm font-medium text-gray-700">
+            <label
+              htmlFor="domain"
+              className="block mb-1 text-sm font-medium text-gray-700"
+            >
               آدرس سایت (URL) <span className="text-red-500">*</span>
             </label>
             <input
+              id="domain"
               type="url"
               value={form.domain}
               onChange={handleChange("domain")}
@@ -85,10 +137,14 @@ const SiteModal = ({ showModal, onClose, onSubmit, initialData }) => {
 
           {/* کلید مشتری */}
           <div>
-            <label className="block mb-1 text-sm font-medium text-gray-700">
+            <label
+              htmlFor="consumer_key"
+              className="block mb-1 text-sm font-medium text-gray-700"
+            >
               کلید مشتری (Consumer Key) <span className="text-red-500">*</span>
             </label>
             <input
+              id="consumer_key"
               type="password"
               value={form.consumer_key}
               onChange={handleChange("consumer_key")}
@@ -100,11 +156,15 @@ const SiteModal = ({ showModal, onClose, onSubmit, initialData }) => {
 
           {/* کلید خصوصی */}
           <div>
-            <label className="block mb-1 text-sm font-medium text-gray-700">
+            <label
+              htmlFor="consumer_secret"
+              className="block mb-1 text-sm font-medium text-gray-700"
+            >
               کلید خصوصی (Consumer Secret){" "}
               <span className="text-red-500">*</span>
             </label>
             <input
+              id="consumer_secret"
               type="password"
               value={form.consumer_secret}
               onChange={handleChange("consumer_secret")}
@@ -128,8 +188,30 @@ const SiteModal = ({ showModal, onClose, onSubmit, initialData }) => {
             </label>
           </div>
 
+          {/* سایت مرجع */}
+          <div className="flex items-center">
+            <input
+              type="checkbox"
+              id="is_reference"
+              checked={form.is_reference}
+              onChange={handleChange("is_reference")}
+              disabled={disableReferenceOption}
+              className="w-4 h-4 border-gray-300 text-blue-600 rounded focus:ring-blue-500 disabled:opacity-50"
+            />
+            <label
+              htmlFor="is_reference"
+              className="ml-2 text-sm text-gray-700"
+            >
+              سایت مرجع باشد
+            </label>
+          </div>
+
           {/* خطا */}
-          {error && <p className="text-sm text-red-500">{error}</p>}
+          {error && (
+            <p className="text-sm text-red-500" role="alert">
+              {error}
+            </p>
+          )}
 
           {/* دکمه‌ها */}
           <div className="flex justify-end gap-2 pt-4">
@@ -154,6 +236,22 @@ const SiteModal = ({ showModal, onClose, onSubmit, initialData }) => {
       </div>
     </div>
   );
+};
+
+SiteModal.propTypes = {
+  showModal: PropTypes.bool.isRequired,
+  onClose: PropTypes.func.isRequired,
+  onSubmit: PropTypes.func.isRequired,
+  initialData: PropTypes.shape({
+    id: PropTypes.number,
+    name: PropTypes.string,
+    domain: PropTypes.string,
+    consumer_key: PropTypes.string,
+    consumer_secret: PropTypes.string,
+    is_active: PropTypes.bool,
+    is_reference: PropTypes.bool,
+  }),
+  disableReferenceOption: PropTypes.bool,
 };
 
 export default SiteModal;

@@ -120,7 +120,7 @@ export default function ProductsByBrand() {
             second_price: data.second_price ? parseFloat(unformatNumber(data.second_price)) : null,
             carton_count: data.carton_count ? parseInt(data.carton_count) : null,
         };
-        return axios.put(`/company-price/${id}/`, payload);
+        return axios.put(`/company-price/brand/${id}/`, payload);
       });
 
       await Promise.all(updates);

@@ -8,6 +8,8 @@ class Site(models.Model):
     consumer_key = models.CharField(max_length=255)
     consumer_secret = models.CharField(max_length=255)
     is_active = models.BooleanField(default=True)
+    is_reference = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return self.name
@@ -87,6 +89,13 @@ class Product(models.Model):
     tags = models.ManyToManyField(Tag, blank=True)
     image_url = models.URLField(max_length=1000, blank=True, null=True)
     status = models.CharField(max_length=100)
+    reference = models.ForeignKey(
+        "ReferenceProduct",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="related_products",
+    )
 
     class Meta:
         unique_together = ["site", "woo_id"]
@@ -204,3 +213,18 @@ class CompanyPrice(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class ReferenceProduct(models.Model):
+    sku = models.CharField(max_length=255, unique=True)
+    name = models.CharField(max_length=255, blank=True, null=True)
+    main_product = models.ForeignKey(
+        "Product",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="main_reference_for",
+    )
+
+    def __str__(self):
+        return f"{self.sku} - {self.name or 'بدون عنوان'}"

@@ -5,25 +5,15 @@ from webscrape.controllers.product_controller import get_filtered_products_contr
 from webscrape.controllers.singel_Product import get_product_detail_controller
 from webscrape.controllers.update_product_controller import ProductUpdateSyncAPIView
 from webscrape.controllers.woo_scraping_controller import ProductScrapeAPIView
-from webscrape.controllers.web_seclector_controller import (
-    SelectorConfigListCreateAPIView,
-    SelectorConfigRetrieveUpdateDestroyAPIView,
-)
-from webscrape.controllers.company_price_controller import (
-    add_company_price_view,
-    get_company_prices_by_brand,
-)
+from webscrape.controllers.web_seclector_controller import SelectorConfigListCreateAPIView,SelectorConfigRetrieveUpdateDestroyAPIView
+from webscrape.controllers.company_price_controller import add_company_price_view,get_company_prices_by_brand
 from webscrape.controllers.brand_controller import get_brands
-from webscrape.controllers.site_controller import (
-    SiteListCreateAPIView,  # 👈 اینو اضافه کن
-    SiteRetrieveUpdateDestroyAPIView,
-)
-from ..controllers.accounts_controller import (
-    SignupView,
-    CustomTokenObtainPairView,
-    UserProfileView,
-    ProtectedResourceView,
-)
+from webscrape.controllers.site_controller import SiteListCreateAPIView,SiteRetrieveUpdateDestroyAPIView
+
+from ..controllers.accounts_controller import SignupView,CustomTokenObtainPairView,UserProfileView,ProtectedResourceView
+from ..controllers.product_controller import get_filtered_products_controller
+from ..controllers.sku_controller import get_reference_by_sku
+
 
 urlpatterns = [
     path("signup/", SignupView.as_view(), name="signup"),
@@ -32,43 +22,22 @@ urlpatterns = [
     path("profile/", UserProfileView.as_view(), name="user_profile"),
     path("protected/", ProtectedResourceView.as_view(), name="protected_resource"),
     # WooCommerce and Scraping
-    path(
-        "get-woocommerce-products/",
-        woo_controller.WooCommerceSyncAPIView.as_view(),
-        name="sync_wc_products",
-    ),
+    path("get-woocommerce-products/",woo_controller.WooCommerceSyncAPIView.as_view(),name="sync_wc_products"),
     path("scrapetorob/", torob_controller.torob_scrape_view, name="torob_scrape"),
     path("scrape/", ProductScrapeAPIView.as_view(), name="product_scrape"),
     # Products
     path("all-products/", get_filtered_products_controller, name="api_products"),
     path("products/<int:pk>/", get_product_detail_controller, name="product_detail"),
-    path(
-        "products/update-sync/",
-        ProductUpdateSyncAPIView.as_view(),
-        name="product-update-sync",
-    ),
+    path("products/update-sync/",ProductUpdateSyncAPIView.as_view(),name="product-update-sync"),
+    path("reference-products/<str:sku>/", get_reference_by_sku),
     # Web Selector Configs
-    path(
-        "selector/configs/",
-        SelectorConfigListCreateAPIView.as_view(),
-        name="selector_list_create",
-    ),
-    path(
-        "selector/configs/<int:pk>/",
-        SelectorConfigRetrieveUpdateDestroyAPIView.as_view(),
-        name="selector_rud",
-    ),
+    path("selector/configs/",SelectorConfigListCreateAPIView.as_view(),name="selector_list_create"),
+    path("selector/configs/<int:pk>/",SelectorConfigRetrieveUpdateDestroyAPIView.as_view(),name="selector_rud"),
     # Company Prices
     path("company-price/add/", add_company_price_view, name="add_company_price"),
-    path(
-        "company-price/brand/<int:brand_id>/",
-        get_company_prices_by_brand,
-        name="get_company_prices_by_brand",
-    ),
+    path("company-price/brand/<int:brand_id>/",get_company_prices_by_brand,name="get_company_prices_by_brand"),
     # Brands and Sites
     path("brands/", get_brands, name="get_brands"),
     path("sites/", SiteListCreateAPIView.as_view(), name="site_list_create"),
-    path(
-        "sites/<int:pk>/", SiteRetrieveUpdateDestroyAPIView.as_view(), name="site_rud"
-    ),
+    path("sites/<int:pk>/", SiteRetrieveUpdateDestroyAPIView.as_view(), name="site_rud"),
 ]

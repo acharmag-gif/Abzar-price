@@ -6,25 +6,35 @@ import { formatPrice } from "../utils/formatPrice";
 import InfoRow from "../components/microComponnet/InfoRow";
 import PriceTrendChart from "../components/microComponnet/PriceTrendChart";
 import OfferAccordion from "../components/OfferAccordion";
-import {
-  Tag,
-  BadgePercent,
-  ShoppingCart,
-  ListOrdered,
-} from "lucide-react";
+import { Tag, BadgePercent, ShoppingCart, ListOrdered } from "lucide-react";
 
 function ProductDetail() {
   const { id } = useParams();
   const [product, setProduct] = useState({});
   const [torobUrl, setTorobUrl] = useState("");
   const [loading, setLoading] = useState(false);
+  const [relatedSites, setRelatedSites] = useState([]);
+  const [loadingSites, setLoadingSites] = useState(false);
 
-  // ✅ تابع جداگانه برای دریافت اطلاعات محصول
+  const fetchRelatedSites = async (sku) => {
+    if (!sku) return;
+    setLoadingSites(true);
+    try {
+      const res = await axios.get(`/reference-products/${sku}/`);
+      setRelatedSites(res.data.related_products || []);
+    } catch (error) {
+      console.error("خطا در دریافت سایت‌های مرتبط:", error);
+      setRelatedSites([]);
+    } finally {
+      setLoadingSites(false);
+    }
+  };
   const fetchProduct = async () => {
     if (!id) return;
     try {
       const res = await axios.get(`/products/${id}/`);
       setProduct(res.data);
+      if (res.data.sku) fetchRelatedSites(res.data.sku);
     } catch (error) {
       console.error("خطا در دریافت محصول:", error);
     }
@@ -50,11 +60,8 @@ function ProductDetail() {
   const handleSubmitScrape = async () => {
     if (!torobUrl || !id) return;
     setLoading(true);
-
     const isTorobLink = torobUrl.includes("https://torob.com/");
-    const apiEndpoint = isTorobLink
-      ? "/scrapetorob/"
-      : "/scrape/";
+    const apiEndpoint = isTorobLink ? "/scrapetorob/" : "/scrape/";
 
     try {
       await axios.post(apiEndpoint, {
@@ -74,7 +81,6 @@ function ProductDetail() {
       setLoading(false);
     }
   };
-
   return (
     <div className="w-full font-sans">
       <div className="flex flex-col lg:flex-row gap-6 justify-center pt-10 px-4">
@@ -110,7 +116,9 @@ function ProductDetail() {
                 {product.price < product.regular_price && (
                   <span className="bg-red-100 text-red-800 text-xs px-2 py-0.5 rounded">
                     {Math.round(
-                      ((product.regular_price - product.price) / product.regular_price) * 100
+                      ((product.regular_price - product.price) /
+                        product.regular_price) *
+                        100
                     )}
                     ٪ تخفیف
                   </span>
@@ -141,29 +149,72 @@ function ProductDetail() {
         </div>
       </div>
 
-      <div className="flex gap-6">
-        <div className="offers-list w-full lg:w-4/7 gap-4 mt-6 p-4 bg-white rounded-3x">
-          <OfferAccordion offers={product.offers || []} />
-        </div>
+      <div>
+        <div className="flex gap-6">
+          <div className="w-full lg:w-4/7 gap-4 mt-6 p-4 bg-white rounded-3x">
+            <div className="hidden lg:block w-full h-52 rounded-3xl shadow-sm bg-white p-6 top-24">
+              <h3 className="text-lg font-semibold mb-4 text-gray-800">
+                استخراج
+              </h3>
+              <input
+                type="text"
+                placeholder="لینک محصول را وارد کنید"
+                value={torobUrl}
+                onChange={(e) => setTorobUrl(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                onClick={handleSubmitScrape}
+                disabled={loading || !torobUrl}
+                className={`w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-4 rounded ${
+                  loading ? "opacity-50 cursor-not-allowed" : ""
+                }`}
+              >
+                {loading ? "در حال ارسال..." : "ارسال به اسکرپر ترب"}
+              </button>
+            </div>
+            <div className="offers-list w-full gap-4 mt-6 p-4 bg-white rounded-3x overflow-auto">
+              <OfferAccordion offers={product.offers || []} />
+            </div>
+          </div>
+          <div className="w-full lg:w-2/5 mt-10 p-6 rounded-3xl shadow-sm bg-white hidden lg:block">
+            <h3 className="text-xl font-bold text-gray-800 mb-5 border-b pb-2">
+              سایت‌های دارای این محصول
+            </h3>
 
-        <div className="hidden lg:block w-full lg:w-2/5 h-52 rounded-3xl shadow-sm bg-white p-6 mt-6 sticky top-24">
-          <h3 className="text-lg font-semibold mb-4 text-gray-800">استخراج</h3>
-          <input
-            type="text"
-            placeholder="لینک محصول را وارد کنید"
-            value={torobUrl}
-            onChange={(e) => setTorobUrl(e.target.value)}
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-          <button
-            onClick={handleSubmitScrape}
-            disabled={loading || !torobUrl}
-            className={`w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-4 rounded ${
-              loading ? "opacity-50 cursor-not-allowed" : ""
-            }`}
-          >
-            {loading ? "در حال ارسال..." : "ارسال به اسکرپر ترب"}
-          </button>
+            {loadingSites ? (
+              <p className="text-gray-500 text-sm">در حال دریافت اطلاعات...</p>
+            ) : relatedSites.length === 0 ? (
+              <p className="text-gray-400 text-sm italic">
+                سایتی برای این محصول یافت نشد.
+              </p>
+            ) : (
+              <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2">
+                {relatedSites.map((item) => (
+                  <a
+                    key={item.id}
+                    href={item.permalink} // ✅ اضافه شدن لینک به تگ a
+                    target="_blank" // ✅ باز شدن لینک در تب جدید
+                    rel="noopener noreferrer" // ✅ افزایش امنیت
+                    className="flex items-center justify-between border border-gray-100 hover:border-blue-400 transition rounded-xl p-3 shadow-sm"
+                  >
+                    <div className="flex flex-col">
+                      <span className="text-sm font-medium text-gray-800">
+                        {item.site_name || "بدون نام سایت"}
+                      </span>
+                      <span className="text-xs text-gray-500 mt-1">
+                        {item.stock_status === "instock" ? "موجود" : "ناموجود"}
+                      </span>
+                    </div>
+
+                    <div className="text-sm font-semibold text-green-600 whitespace-nowrap">
+                      {formatPrice(item.price || item.sale_price || 0)} تومان
+                    </div>
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

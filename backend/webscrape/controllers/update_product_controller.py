@@ -12,10 +12,9 @@ class ProductUpdateSyncAPIView(APIView):
         """
         دریافت داده‌های محصول، ذخیره در دیتابیس و به‌روزرسانی در ووکامرس.
         """
-        data = request.data
-        result = update_and_sync_product(data)
-        
-        if result["success"]:
+        result = update_and_sync_product(request.data)
+
+        if result.get("success"):
             return Response(result, status=status.HTTP_200_OK)
         else:
             return Response(result, status=status.HTTP_400_BAD_REQUEST)

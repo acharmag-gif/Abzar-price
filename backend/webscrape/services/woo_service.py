@@ -1,10 +1,14 @@
+# your_project/your_app/services/woo_service.py
+
 from decimal import Decimal
-from ..models import Product, Category, Brand, Tag, ProductPriceHistory
+from django.db import transaction
+from ..models import Product, Category, Brand, Tag, ProductPriceHistory, ReferenceProduct
 from ..models import Offer
 
 def parse_price(price_str):
     if not price_str:
         return Decimal("0")
+    # تمیز کردن رشته قیمت از کاراکترهای غیرعددی
     return Decimal(str(price_str).replace(",", "").replace("٫", "").replace(" ", ""))
 
 def get_or_create_category(cat_data, site):
@@ -44,28 +48,19 @@ def get_or_create_tag(tag_data, site):
     return obj
 
 def product_has_changes(product, data):
-    if product.name != data["name"]:
-        return True
-    if product.permalink != data.get("permalink"):
-        return True
-    if product.type != data.get("type"):
-        return True
-    if product.sku != data.get("sku"):
-        return True
-    if product.price != parse_price(data.get("price")):
-        return True
-    if product.regular_price != parse_price(data.get("regular_price")):
-        return True
-    if product.stock_status != data.get("stock_status", ""):
-        return True
+    # بررسی اینکه آیا مقادیر جدید با مقادیر موجود در مدل فرق دارند یا خیر
+    if product.name != data.get("name"): return True
+    if product.permalink != data.get("permalink"): return True
+    if product.type != data.get("type"): return True
+    if product.sku != data.get("sku"): return True
+    if product.price != parse_price(data.get("price")): return True
+    if product.regular_price != parse_price(data.get("regular_price")): return True
+    if product.stock_status != data.get("stock_status", ""): return True
     stock_quantity = data.get("stock_quantity") if data.get("stock_quantity") is not None else 0
-    if product.stock_quantity != stock_quantity:
-        return True
+    if product.stock_quantity != stock_quantity: return True
     image_url = data.get("images", [{}])[0].get("src", "") if data.get("images") else ""
-    if product.image_url != image_url:
-        return True
-    if product.status != data.get("status"):
-        return True
+    if product.image_url != image_url: return True
+    if product.status != data.get("status"): return True
     return False
 
 def save_product(product_data, site):
@@ -76,7 +71,7 @@ def save_product(product_data, site):
     try:
         product = Product.objects.get(site=site, woo_id=woo_id)
         if product_has_changes(product, product_data):
-            product.name = product_data["name"]
+            product.name = product_data.get("name")
             product.permalink = product_data.get("permalink")
             product.type = product_data.get("type")
             product.sku = product_data.get("sku")
@@ -91,7 +86,7 @@ def save_product(product_data, site):
         product = Product.objects.create(
             site=site,
             woo_id=woo_id,
-            name=product_data["name"],
+            name=product_data.get("name"),
             permalink=product_data.get("permalink"),
             type=product_data.get("type"),
             sku=product_data.get("sku"),
@@ -131,19 +126,40 @@ def save_offer(product, shop_name, price):
 def process_product_data(product_data, offers_data=[], site=None):
     if site is None:
         raise ValueError("پارامتر site برای ذخیره محصول الزامی است.")
+    
+    # برای اطمینان از یکپارچگی داده‌ها از atomic transaction استفاده می‌کنیم.
+    with transaction.atomic():
+        # 1. ذخیره یا به‌روزرسانی محصول در دیتابیس
+        product = save_product(product_data, site)
+        if not product:
+            return None
 
-    product = save_product(product_data, site)
-    if not product:
-        return None
+        # 2. ذخیره تاریخچه قیمت
+        price_str = product_data.get("price")
+        if price_str:
+            save_price_history(product, price_str)
 
-    price_str = product_data.get("price")
-    if price_str:
-        save_price_history(product, price_str)
+        # 3. ذخیره آفرها
+        for offer in offers_data:
+            shop_name = offer.get("shop_name")
+            price = offer.get("price")
+            if shop_name and price:
+                save_offer(product, shop_name, price)
 
-    for offer in offers_data:
-        shop_name = offer.get("shop_name")
-        price = offer.get("price")
-        if shop_name and price:
-            save_offer(product, shop_name, price)
+        # 4. منطق جدید برای اتصال به ReferenceProduct
+        if product.sku:
+            try:
+                # تلاش برای پیدا کردن ReferenceProduct بر اساس SKU
+                reference = ReferenceProduct.objects.get(sku=product.sku)
+                # اگر ReferenceProduct پیدا شد، محصول را به آن متصل کن
+                # این شرط از به‌روزرسانی‌های غیرضروری جلوگیری می‌کند
+                if product.reference != reference:
+                    product.reference = reference
+                    product.save(update_fields=['reference'])
+            except ReferenceProduct.DoesNotExist:
+                # اگر ReferenceProduct با این SKU وجود نداشت، product.reference مقدار None خواهد داشت.
+                # در صورت نیاز می‌توان در اینجا یک ReferenceProduct جدید ساخت، اما با توجه به اینکه 
+                # WooCommerceSyncAPIView سایت‌های مرجع را می‌سازد، نیازی به این کار نیست.
+                pass
 
     return product

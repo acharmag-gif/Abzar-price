@@ -1,9 +1,7 @@
-# webscrape/services/product_update_service.py
-
+# webscrape/services/update_product_service.py
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import F
-from ..models import Product, Site, ProductPriceHistory
+from ..models import Product, ProductPriceHistory
 from ..serializers.product_serializers import ProductUpdateSerializer
 from ..utils.woocommerce import update_woo_product
 import logging
@@ -13,69 +11,62 @@ logger = logging.getLogger(__name__)
 def update_and_sync_product(data):
     """
     این سرویس یک محصول را در دیتابیس لوکال به‌روزرسانی کرده و سپس آن را در ووکامرس همگام‌سازی می‌کند.
-    :param data: داده‌های JSON شامل جزئیات محصول و site_id
-    :return: یک دیکشنری حاوی وضعیت عملیات
     """
-    # 1. اعتبارسنجی داده‌ها
-    serializer = ProductUpdateSerializer(data=data)
+    # 1. اعتبارسنجی داده‌ها (به صورت partial)
+    serializer = ProductUpdateSerializer(data=data, partial=True)
     if not serializer.is_valid():
         return {"success": False, "errors": serializer.errors}
 
     validated_data = serializer.validated_data
+
     woo_id = validated_data.get("woo_id")
     site_id = validated_data.get("site_id")
 
+    if not woo_id or not site_id:
+        return {"success": False, "error": "فیلدهای site_id و woo_id الزامی هستند."}
+
     # 2. دریافت محصول و سایت در یک کوئری
     try:
-        product = Product.objects.select_related('site').get(
-            site_id=site_id, woo_id=woo_id
-        )
+        product = Product.objects.select_related('site').get(site_id=site_id, woo_id=woo_id)
         site = product.site
     except Product.DoesNotExist:
+        logger.warning(f"محصول یافت نشد site_id={site_id}, woo_id={woo_id}")
         return {"success": False, "error": "محصول مورد نظر یافت نشد."}
 
-    # 3. به‌روزرسانی محصول در دیتابیس لوکال (به صورت بهینه)
-    # با استفاده از .update() از کوئری‌های اضافی جلوگیری می‌کنیم
+    # 3. تعیین فیلدهای قابل آپدیت
+    allowed_fields = [
+        "name", "regular_price", "sale_price",
+        "stock_status", "stock_quantity",
+        "status", "type", "sku"
+    ]
+    updatable_fields = {k: v for k, v in validated_data.items() if k in allowed_fields}
+
+    if not updatable_fields:
+        return {"success": False, "error": "هیچ فیلد قابل به‌روزرسانی‌ای ارسال نشده است."}
+
+    # 4. مدیریت قیمت و ثبت تاریخچه در صورت تغییر
+    if "regular_price" in updatable_fields or "sale_price" in updatable_fields:
+        regular_price_val = updatable_fields.get("regular_price", product.regular_price)
+        sale_price_val = updatable_fields.get("sale_price", product.sale_price)
+
+        updatable_fields["price"] = sale_price_val if sale_price_val is not None else regular_price_val
+
+        if Decimal(str(updatable_fields["price"])) != product.price:
+            ProductPriceHistory.objects.create(
+                product=product,
+                price=updatable_fields["price"]
+            )
+
+    # 5. به‌روزرسانی در دیتابیس با transaction
     try:
-        updatable_fields = validated_data.copy()
-        updatable_fields.pop("woo_id", None)
-        updatable_fields.pop("site_id", None)
-
-        if not updatable_fields:
-            return {"success": False, "error": "داده‌ای برای به‌روزرسانی وجود ندارد."}
-
-        # مدیریت قیمت‌های regular و sale
-        # اگر هر دو فیلد در داده‌ها باشند، قیمت اصلی را محاسبه می‌کنیم
-        if "regular_price" in updatable_fields or "sale_price" in updatable_fields:
-            
-            # برای جلوگیری از خطاهای احتمالی، از F() expressions استفاده می‌کنیم
-            regular_price_val = updatable_fields.get("regular_price", product.regular_price)
-            sale_price_val = updatable_fields.get("sale_price", product.sale_price)
-
-            if sale_price_val is not None:
-                 updatable_fields["price"] = sale_price_val
-            else:
-                 updatable_fields["price"] = regular_price_val
-                 
-            # اگر قیمت تغییر کرده باشد، سابقه قیمت را اضافه می‌کنیم
-            if Decimal(str(updatable_fields["price"])) != product.price:
-                ProductPriceHistory.objects.create(
-                    product=product, price=updatable_fields["price"]
-                )
-        
-        # استفاده از transaction.atomic برای اطمینان از یکپارچگی عملیات
         with transaction.atomic():
             Product.objects.filter(id=product.id).update(**updatable_fields)
-            
-        # رفرش کردن آبجکت product برای اطمینان از اینکه آخرین مقادیر را دارد
         product.refresh_from_db()
-        
-
     except Exception as e:
-        logger.error(f"Failed to update local product {woo_id} on site {site_id}: {e}")
+        logger.error(f"خطا در آپدیت دیتابیس محصول site={site_id}, woo={woo_id} - {e}")
         return {"success": False, "error": f"خطا در به‌روزرسانی محصول در دیتابیس: {str(e)}"}
 
-    # 4. آماده‌سازی داده‌ها برای ارسال به ووکامرس
+    # 6. آماده‌سازی داده برای ووکامرس
     woo_data = {
         "name": product.name,
         "regular_price": str(product.regular_price),
@@ -84,23 +75,30 @@ def update_and_sync_product(data):
         "stock_quantity": product.stock_quantity,
         "status": product.status,
     }
-    
-    # فیلدهای type و sku ممکن است در محصول شما وجود نداشته باشند یا تغییر نکنند
-    # بهتر است فقط فیلدهای موجود را ارسال کنید
+
     if product.type:
         woo_data["type"] = product.type
     if product.sku:
         woo_data["sku"] = product.sku
 
-    # 5. ارسال درخواست به‌روزرسانی به ووکامرس
+    # 7. ارسال به ووکامرس
     try:
         woo_response = update_woo_product(site, woo_id, data=woo_data)
-        if "error" in woo_response:
-            logger.error(f"WooCommerce API returned an error: {woo_response['error']}")
-            return {"success": False, "error": f"خطا در به‌روزرسانی ووکامرس: {woo_response['error']}", "woo_response": woo_response}
-        
-        return {"success": True, "message": "محصول با موفقیت در دیتابیس و ووکامرس به‌روزرسانی شد.", "product_id": product.id}
+        if not woo_response or "error" in woo_response:
+            error_detail = woo_response.get("error", "پاسخ نامعتبر از ووکامرس.")
+            logger.error(f"خطا در ووکامرس site={site_id}, woo={woo_id}: {error_detail}")
+            return {
+                "success": False,
+                "error": f"خطا در به‌روزرسانی ووکامرس: {error_detail}",
+                "woo_response": woo_response
+            }
+
+        return {
+            "success": True,
+            "message": "محصول با موفقیت در دیتابیس و ووکامرس به‌روزرسانی شد.",
+            "product_id": product.id
+        }
 
     except Exception as e:
-        logger.error(f"Failed to sync product {woo_id} with WooCommerce: {e}")
+        logger.error(f"استثنا در سینک با ووکامرس site={site_id}, woo={woo_id}: {e}")
         return {"success": False, "error": f"خطا در همگام‌سازی با ووکامرس: {str(e)}"}

@@ -1,7 +1,8 @@
-// SitesSettings.js
+// src/pages/SitesSettings.jsx
+
 import React, { useEffect, useState, useCallback } from "react";
 import axios from "../utils/axiosInstance";
-import ProductTable from "../components/ProductTable";
+import GenericTable from "../components/GenericTable"; // Import the new component
 import SiteModal from "../components/SiteModal";
 import { Plus } from "lucide-react";
 
@@ -9,8 +10,7 @@ export default function SitesSettings() {
   const [sites, setSites] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
-  // Renamed modalForm to formState for clarity
-  const [formState, setFormState] = useState(null); 
+  const [formState, setFormState] = useState(null);
   const [loadingSiteId, setLoadingSiteId] = useState(null);
   const [alertMessage, setAlertMessage] = useState(null);
 
@@ -21,6 +21,7 @@ export default function SitesSettings() {
     consumer_key: "",
     consumer_secret: "",
     is_active: true,
+    is_reference: false,
   };
 
   const fetchSites = useCallback(async () => {
@@ -45,7 +46,10 @@ export default function SitesSettings() {
         await axios.post("/sites/", form);
       }
       setShowModal(false);
-      setAlertMessage({ type: "success", text: "اطلاعات سایت با موفقیت ذخیره شد." });
+      setAlertMessage({
+        type: "success",
+        text: "اطلاعات سایت با موفقیت ذخیره شد.",
+      });
       fetchSites();
     } catch (error) {
       console.error("خطا در ذخیره سایت", error);
@@ -70,7 +74,9 @@ export default function SitesSettings() {
     setLoadingSiteId(siteId);
     setAlertMessage(null);
     try {
-      const res = await axios.get(`/get-woocommerce-products/?site_id=${siteId}`);
+      const res = await axios.get(
+        `/get-woocommerce-products/?site_id=${siteId}`
+      );
       setAlertMessage({
         type: "success",
         text: "محصولات با موفقیت دریافت و همگام‌سازی شدند!",
@@ -96,7 +102,12 @@ export default function SitesSettings() {
     {
       header: "دامنه",
       render: (site) => (
-        <a href={site.domain} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+        <a
+          href={site.domain}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-blue-600 hover:underline"
+        >
           {site.domain}
         </a>
       ),
@@ -106,10 +117,26 @@ export default function SitesSettings() {
       render: (site) => (
         <span
           className={`px-2 py-1 rounded-full text-xs font-medium ${
-            site.is_active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"
+            site.is_active
+              ? "bg-green-100 text-green-800"
+              : "bg-red-100 text-red-800"
           }`}
         >
           {site.is_active ? "فعال" : "غیرفعال"}
+        </span>
+      ),
+    },
+    {
+      header: "سایت مرجع",
+      render: (site) => (
+        <span
+          className={`px-2 py-1 rounded-full text-xs font-medium ${
+            site.is_reference
+              ? "bg-blue-100 text-blue-800"
+              : "bg-gray-100 text-gray-600"
+          }`}
+        >
+          {site.is_reference ? "بله" : "خیر"}
         </span>
       ),
     },
@@ -141,11 +168,15 @@ export default function SitesSettings() {
     },
   ];
 
+  const hasReferenceSite = sites.some((site) => site.is_reference);
+
   return (
     <div className="p-6">
       <div className="max-w-7xl mx-auto">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-2xl font-bold text-gray-900">مدیریت سایت‌های ووکامرس</h1>
+          <h1 className="text-2xl font-bold text-gray-900">
+            مدیریت سایت‌های ووکامرس
+          </h1>
           <button
             onClick={handleCreateNew}
             className="btn btn-primary flex items-center gap-2"
@@ -171,17 +202,21 @@ export default function SitesSettings() {
           </div>
         ) : (
           <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-            <ProductTable products={sites} columns={columns} emptyMessage="هیچ سایتی ثبت نشده است." />
+            <GenericTable
+              data={sites}
+              columns={columns}
+              emptyMessage="هیچ سایتی ثبت نشده است."
+            />
           </div>
         )}
 
         {showModal && formState && (
           <SiteModal
             showModal={showModal}
-            // Pass the state setter and the form data
             onClose={() => setShowModal(false)}
             onSubmit={handleSubmit}
             initialData={formState}
+            disableReferenceOption={hasReferenceSite && !formState.is_reference}
           />
         )}
       </div>

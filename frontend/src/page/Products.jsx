@@ -1,14 +1,12 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import axios from "../utils/axiosInstance";
 import { useSearchParams, Link } from "react-router-dom";
-import ProductTable from "../components/ProductTable";
+import ProductRowExpandable from "../components/ProductRowExpandable";
 import ProductEditModal from "../components/ProductEditModal";
 import { Pencil, ChartSpline, ImageOff } from "lucide-react";
 import { formatPrice } from "../utils/formatPrice";
-import Slider from "rc-slider";
-import "rc-slider/assets/index.css";
 
-const Products = React.memo(() => {
+export default function Products() {
   const [products, setProducts] = useState([]);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [error, setError] = useState(null);
@@ -18,13 +16,7 @@ const Products = React.memo(() => {
     hasNext: false,
     hasPrevious: false,
   });
-  const [filterSite, setFilterSite] = useState("");
-  const [filterRegularPrice, setFilterRegularPrice] = useState({ min: 0, max: 1000000 });
-  const [filterSalePrice, setFilterSalePrice] = useState({ min: 0, max: 1000000 });
-  const [filterStockStatus, setFilterStockStatus] = useState("");
-  const [filterCompanyStockStatus, setFilterCompanyStockStatus] = useState("");
-  const [filterBrand, setFilterBrand] = useState("");
-  const [selectedProductIds, setSelectedProductIds] = useState(new Set());
+  const [expandedRow, setExpandedRow] = useState(null);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const page = parseInt(searchParams.get("page") || "1", 10);
@@ -32,47 +24,29 @@ const Products = React.memo(() => {
 
   const abortControllerRef = useRef(null);
 
-  const fetchProducts = useCallback(async () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
+  const buildUrl = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set("page", page.toString());
+
+    const trimmedSearch = searchQuery.trim();
+    if (trimmedSearch.length >= 2) {
+      params.set("search", trimmedSearch);
     }
+    return `all-products/?${params.toString()}`;
+  }, [page, searchQuery]);
+
+  const fetchProducts = useCallback(async () => {
+    if (abortControllerRef.current) abortControllerRef.current.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
     setError(null);
     setLoading(true);
 
-    let url = `all-products/?page=${page}`;
-    if (searchQuery.trim().length >= 2) {
-      url += `&search=${encodeURIComponent(searchQuery.trim())}`;
-    }
-    if (filterSite) {
-      url += `&site=${encodeURIComponent(filterSite)}`;
-    }
-    if (filterRegularPrice.min) {
-      url += `&regular_price_min=${filterRegularPrice.min}`;
-    }
-    if (filterRegularPrice.max) {
-      url += `&regular_price_max=${filterRegularPrice.max}`;
-    }
-    if (filterSalePrice.min) {
-      url += `&sale_price_min=${filterSalePrice.min}`;
-    }
-    if (filterSalePrice.max) {
-      url += `&sale_price_max=${filterSalePrice.max}`;
-    }
-    if (filterStockStatus) {
-      url += `&stock_status=${filterStockStatus}`;
-    }
-    if (filterCompanyStockStatus) {
-      url += `&company_stock_status=${filterCompanyStockStatus}`;
-    }
-    if (filterBrand) {
-      url += `&brand=${encodeURIComponent(filterBrand)}`;
-    }
-
     try {
-      const { data } = await axios.get(url, { signal: controller.signal });
+      const { data } = await axios.get(buildUrl(), {
+        signal: controller.signal,
+      });
       setProducts(data.results || []);
       setPagination({ hasNext: !!data.next, hasPrevious: !!data.previous });
     } catch (err) {
@@ -84,16 +58,7 @@ const Products = React.memo(() => {
     } finally {
       setLoading(false);
     }
-  }, [
-    page,
-    searchQuery,
-    filterSite,
-    filterRegularPrice,
-    filterSalePrice,
-    filterStockStatus,
-    filterCompanyStockStatus,
-    filterBrand,
-  ]);
+  }, [buildUrl]);
 
   useEffect(() => {
     setSearchText(searchQuery);
@@ -104,9 +69,7 @@ const Products = React.memo(() => {
       const trimmed = searchText.trim();
       if (trimmed !== searchQuery) {
         const newParams = {};
-        if (trimmed.length >= 2) {
-          newParams.search = trimmed;
-        }
+        if (trimmed.length >= 2) newParams.search = trimmed;
         setSearchParams({ page: "1", ...newParams });
       }
     }, 1300);
@@ -117,9 +80,7 @@ const Products = React.memo(() => {
   useEffect(() => {
     fetchProducts();
     return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
+      if (abortControllerRef.current) abortControllerRef.current.abort();
     };
   }, [fetchProducts]);
 
@@ -127,110 +88,110 @@ const Products = React.memo(() => {
     fetchProducts();
   }, [fetchProducts]);
 
-  const openModal = (product) => {
-    setSelectedProduct(product);
-  };
-
-  const closeModal = () => {
-    setSelectedProduct(null);
-  };
+  const openModal = (product) => setSelectedProduct(product);
+  const closeModal = () => setSelectedProduct(null);
 
   const goToPage = (newPage) => {
     if (newPage >= 1) {
       const newParams = { page: newPage.toString() };
-      if (searchQuery.length >= 2) {
-        newParams.search = searchQuery;
-      }
+      if (searchQuery.length >= 2) newParams.search = searchQuery;
       setSearchParams(newParams);
     }
   };
 
-  const columns = useMemo(
+  const columns = React.useMemo(
     () => [
       {
         header: <input type="checkbox" className="checkbox" />,
         accessor: null,
-        width: "w-10 min-w-[3rem]",
+        width: "w-8",
         className: "text-center",
         render: () => <input type="checkbox" className="checkbox" />,
       },
       {
         header: "",
         accessor: "image_url",
-        width: "w-24 min-w-[6rem]",
-        render: (product) => (
-          <div className="size-20 mx-auto flex items-center justify-center overflow-hidden rounded-xl">
-            {product.image_url ? (
-              <img
-                className="object-contain size-full"
-                src={product.image_url}
-                alt={product.name}
-                loading="lazy"
-                onError={(e) => {
-                  e.target.onerror = null;
-                  e.target.src =
-                    "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 100 100'><rect width='100' height='100' fill='%23f3f4f6'/><g fill='%236b7280' transform='translate(15,15)'><path d='M83.4 16.6c-4.5-4.5-10.8-6.6-17.5-6.6H34.1c-6.7 0-13 2.1-17.5 6.6C12.1 21.1 10 27.4 10 34.1v31.8c0 6.7 2.1 13 6.6 17.5 4.5 4.5 10.8 6.6 17.5 6.6h31.8c6.7 0 13-2.1 17.5-6.6 4.5-4.5 6.6-10.8 6.6-17.5V34.1c0-6.7-2.1-13-6.6-17.5zM73.4 66.2c0 2.4-2 4.4-4.4 4.4H31c-2.4 0-4.4-2-4.4-4.4V31.5c0-2.4 2-4.4 4.4-4.4h38c2.4 0 4.4 2 4.4 4.4v34.7zM36.6 43.1c-2.7 0-4.9-2.2-4.9-4.9s2.2-4.9 4.9-4.9 4.9 2.2 4.9 4.9-2.2 4.9-4.9 4.9zM73.4 66.2c0 2.4-2 4.4-4.4 4.4H31c-2.4 0-4.4-2-4.4-4.4V31.5c0-2.4 2-4.4 4.4-4.4h38c2.4 0 4.4 2 4.4 4.4v34.7zM36.6 43.1c-2.7 0-4.9-2.2-4.9-4.9s2.2-4.9 4.9-4.9 4.9 2.2 4.9 4.9-2.2 4.9-4.9 4.9zM73.4 66.2c0 2.4-2 4.4-4.4 4.4H31c-2.4 0-4.4-2-4.4-4.4V31.5c0-2.4 2-4.4 4.4-4.4h38c2.4 0 4.4 2 4.4 4.4v34.7z'/></g></svg>";
-                }}
-              />
-            ) : (
-              <ImageOff className="text-gray-400 w-8 h-8" />
-            )}
-          </div>
-        ),
+        width: "w-20",
+        className: "text-center",
+        render: (p) =>
+          p.image_url ? (
+            <img
+              src={p.image_url}
+              alt={p.name}
+              className="object-contain w-20 h-20 mx-auto rounded-2xl"
+              loading="lazy"
+              onError={(e) => {
+                e.target.onerror = null;
+              }}
+            />
+          ) : (
+            <div></div>
+          ),
       },
       {
         header: "نام محصول",
         accessor: "name",
-        className: "text-right min-w-[14rem] px-6",
-        render: (product) => product.name,
+        className: "text-right px-2",
+        render: (p) => (
+          <span className="text-sm truncate block max-w-xs">{p.name}</span>
+        ),
       },
       {
         header: "سایت",
         accessor: "site_name",
-        className: "text-right min-w-[10rem] px-6",
-        render: (product) => product.site_name || "-",
+        className: "text-right px-2",
+        render: (p) => <span className="text-xs">{p.site_name || "-"}</span>,
       },
       {
         header: "قیمت شرکت",
         accessor: "latest_company_price",
-        className: "text-right w-28 min-w-[12rem] px-6",
-        render: (product) => {
-          if (product.latest_company_price?.price != null) {
-            return `${formatPrice(product.latest_company_price.price)} تومان`;
-          }
-          return "-";
-        },
+        className: "text-right px-2",
+        render: (p) =>
+          p.latest_company_price?.price != null ? (
+            <span className="text-sm">
+              {formatPrice(p.latest_company_price.price)} تومان
+            </span>
+          ) : (
+            "-"
+          ),
       },
       {
         header: "قیمت عادی",
         accessor: "regular_price",
-        className: "text-right w-28 min-w-[12rem] px-6",
-        render: (product) =>
-          product.regular_price
-            ? `${formatPrice(product.regular_price)} تومان`
-            : "-",
+        className: "text-right px-2",
+        render: (p) =>
+          p.regular_price ? (
+            <span className="text-sm">
+              {formatPrice(p.regular_price)} تومان
+            </span>
+          ) : (
+            "-"
+          ),
       },
       {
         header: "قیمت فروش",
         accessor: "price",
-        className: "text-right w-28 min-w-[12rem] px-6",
-        render: (product) =>
-          product.price ? `${formatPrice(product.price)} تومان` : "-",
+        className: "text-right px-2",
+        render: (p) =>
+          p.price ? (
+            <span className="text-sm">{formatPrice(p.price)} تومان</span>
+          ) : (
+            "-"
+          ),
       },
       {
         header: "تخفیف",
         accessor: "discount_percentage",
-        className: "text-right w-20 min-w-[12rem] px-6",
-        render: (product) => {
+        className: "text-right w-16 px-2",
+        render: (p) => {
           if (
-            product.regular_price != null &&
-            product.price != null &&
-            product.regular_price > product.price
+            p.regular_price != null &&
+            p.price != null &&
+            p.regular_price > p.price
           ) {
             const discount =
-              ((product.regular_price - product.price) / product.regular_price) *
-              100;
-            return `${discount.toFixed(1)}%`;
+              ((p.regular_price - p.price) / p.regular_price) * 100;
+            return <span className="text-sm">{discount.toFixed(1)}%</span>;
           }
           return "-";
         },
@@ -238,39 +199,39 @@ const Products = React.memo(() => {
       {
         header: "وضعیت",
         accessor: "stock_status",
-        className: "text-right w-20 min-w-[10rem] px-6",
-        render: (product) =>
-          product.stock_status === "instock" ? (
-            <span className="text-green-600 font-semibold">موجود</span>
+        className: "text-center w-16 px-2",
+        render: (p) =>
+          p.stock_status === "instock" ? (
+            <span className="text-green-600 font-semibold text-sm">موجود</span>
           ) : (
-            <span className="text-red-600 font-semibold">ناموجود</span>
+            <span className="text-red-600 font-semibold text-sm">ناموجود</span>
           ),
       },
       {
         header: "",
         accessor: "edit",
-        className: "w-12 min-w-[8rem] px-6",
-        render: (product) => (
+        className: "w-10 px-2",
+        render: (p) => (
           <button
             className="p-1 rounded-full text-gray-600 hover:text-blue-600 transition"
-            onClick={() => openModal(product)}
-            aria-label={`ویرایش محصول ${product.name}`}
+            onClick={() => openModal(p)}
+            aria-label={`ویرایش محصول ${p.name}`}
           >
-            <Pencil size={24} />
+            <Pencil size={18} />
           </button>
         ),
       },
       {
         header: "",
         accessor: "stats",
-        className: "w-12 min-w-[8rem]",
-        render: (product) => (
+        className: "w-10 px-2",
+        render: (p) => (
           <Link
-            to={`/products/${product.id}`}
-            className="p-1 rounded-full text-gray-600 hover:text-blue-600 transition"
-            aria-label={`آمار محصول ${product.name}`}
+            to={`/products/${p.id}`}
+            className=" rounded-full text-gray-600 hover:text-blue-600 transition"
+            aria-label={`آمار محصول ${p.name}`}
           >
-            <ChartSpline size={24} />
+            <ChartSpline size={18} />
           </Link>
         ),
       },
@@ -302,7 +263,34 @@ const Products = React.memo(() => {
               {error}
             </div>
           ) : (
-            <ProductTable products={products} columns={columns} />
+            <table className="w-full border-collapse table-auto">
+              <thead>
+                <tr>
+                  {columns.map((col, idx) => (
+                    <th
+                      key={idx}
+                      className={`${col.className || ""} ${
+                        col.width || ""
+                      } py-3 px-2 text-right border-b border-gray-300`}
+                    >
+                      {col.header}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {products.map((product) => (
+                  <ProductRowExpandable
+                    key={product.id}
+                    product={product}
+                    columns={columns}
+                    expandedRow={expandedRow}
+                    setExpandedRow={setExpandedRow}
+                    openModal={openModal}
+                  />
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
       </div>
@@ -336,6 +324,4 @@ const Products = React.memo(() => {
       )}
     </div>
   );
-});
-
-export default Products;
+}

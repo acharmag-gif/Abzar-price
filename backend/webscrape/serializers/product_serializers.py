@@ -1,5 +1,14 @@
 from rest_framework import serializers
-from ..models import Product, Category, Brand, Tag, ProductPriceHistory, Site, CompanyPrice
+from ..models import (
+    Product,
+    Category,
+    Brand,
+    Tag,
+    ProductPriceHistory,
+    Site,
+    CompanyPrice,
+    ReferenceProduct,
+)
 from .offer_serializers import OfferSerializer
 
 
@@ -40,8 +49,9 @@ class ProductSerializer(serializers.ModelSerializer):
     price_history = ProductPriceHistorySerializer(many=True, read_only=True)
     offers = OfferSerializer(many=True, read_only=True)
     latest_company_price = serializers.SerializerMethodField()
-    site_id = serializers.IntegerField(source="site.id", read_only=True)  # حفظ شده
-    site_name = serializers.SerializerMethodField()  # اضافه شده
+    site_id = serializers.IntegerField(source="site.id", read_only=True)
+    site_name = serializers.SerializerMethodField()
+    reference_product_sku = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -49,7 +59,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "id",
             "site",
             "site_id",
-            "site_name",  # اضافه شده
+            "site_name",
             "woo_id",
             "name",
             "permalink",
@@ -68,6 +78,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "stock_status",
             "offers",
             "latest_company_price",
+            "reference_product_sku",
         ]
 
     def get_site_name(self, obj):
@@ -78,6 +89,13 @@ class ProductSerializer(serializers.ModelSerializer):
         if latest:
             return CompanyPriceSerializer(latest).data
         return None
+
+    def get_reference_product_sku(self, obj):
+        try:
+            reference_product = ReferenceProduct.objects.get(main_product=obj)
+            return reference_product.sku
+        except ReferenceProduct.DoesNotExist:
+            return None
 
 
 class ProductUpdateSerializer(serializers.ModelSerializer):
