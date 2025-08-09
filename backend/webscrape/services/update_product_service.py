@@ -1,4 +1,3 @@
-# webscrape/services/update_product_service.py
 from decimal import Decimal
 from django.db import transaction
 from ..models import Product, ProductPriceHistory
@@ -45,17 +44,25 @@ def update_and_sync_product(data):
         return {"success": False, "error": "هیچ فیلد قابل به‌روزرسانی‌ای ارسال نشده است."}
 
     # 4. مدیریت قیمت و ثبت تاریخچه در صورت تغییر
-    if "regular_price" in updatable_fields or "sale_price" in updatable_fields:
-        regular_price_val = updatable_fields.get("regular_price", product.regular_price)
-        sale_price_val = updatable_fields.get("sale_price", product.sale_price)
+    regular_price_val = updatable_fields.get("regular_price", product.regular_price)
+    sale_price_val = updatable_fields.get("sale_price", product.sale_price)
 
-        updatable_fields["price"] = sale_price_val if sale_price_val is not None else regular_price_val
+    # اطمینان از اینکه قیمت‌ها به عدد صحیح تبدیل شوند
+    regular_price_val = Decimal(str(regular_price_val)).to_integral_value() if regular_price_val is not None else None
+    sale_price_val = Decimal(str(sale_price_val)).to_integral_value() if sale_price_val is not None else None
 
-        if Decimal(str(updatable_fields["price"])) != product.price:
-            ProductPriceHistory.objects.create(
-                product=product,
-                price=updatable_fields["price"]
-            )
+    # تنظیم price برای ووکامرس
+    if sale_price_val is not None and sale_price_val < regular_price_val:
+        updatable_fields["price"] = sale_price_val
+    else:
+        updatable_fields["price"] = regular_price_val
+
+    # ثبت تاریخچه قیمت در صورت تغییر
+    if Decimal(str(updatable_fields["price"])) != product.price:
+        ProductPriceHistory.objects.create(
+            product=product,
+            price=updatable_fields["price"]
+        )
 
     # 5. به‌روزرسانی در دیتابیس با transaction
     try:
@@ -70,7 +77,7 @@ def update_and_sync_product(data):
     woo_data = {
         "name": product.name,
         "regular_price": str(product.regular_price),
-        "sale_price": str(product.sale_price) if product.sale_price is not None else None,
+        "sale_price": str(product.sale_price) if product.sale_price is not None else "",
         "stock_status": product.stock_status,
         "stock_quantity": product.stock_quantity,
         "status": product.status,

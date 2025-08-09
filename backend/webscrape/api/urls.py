@@ -6,7 +6,7 @@ from webscrape.controllers.singel_Product import get_product_detail_controller
 from webscrape.controllers.update_product_controller import ProductUpdateSyncAPIView
 from webscrape.controllers.woo_scraping_controller import ProductScrapeAPIView
 from webscrape.controllers.web_seclector_controller import SelectorConfigListCreateAPIView,SelectorConfigRetrieveUpdateDestroyAPIView
-from webscrape.controllers.company_price_controller import add_company_price_view,get_company_prices_by_brand
+from webscrape.controllers.company_price_controller import add_company_price_view,get_company_prices_by_brand,update_company_price_view
 from webscrape.controllers.brand_controller import get_brands
 from webscrape.controllers.site_controller import SiteListCreateAPIView,SiteRetrieveUpdateDestroyAPIView
 from webscrape.controllers.product_reference_controller import get_reference_products_controller
@@ -35,8 +35,9 @@ urlpatterns = [
     path("selector/configs/",SelectorConfigListCreateAPIView.as_view(),name="selector_list_create"),
     path("selector/configs/<int:pk>/",SelectorConfigRetrieveUpdateDestroyAPIView.as_view(),name="selector_rud"),
     # Company Prices
-    path("company-price/add/", add_company_price_view, name="add_company_price"),
-    path("company-price/brand/<int:brand_id>/",get_company_prices_by_brand,name="get_company_prices_by_brand"),
+    path("company-price/", add_company_price_view, name="add_company_price"),
+    path("company-price/brand/<int:brand_id>/", get_company_prices_by_brand, name="get_company_prices_by_brand"),
+    path("company-price/<int:company_price_id>/", update_company_price_view, name="update_company_price"),
     # Brands and Sites
     path("brands/", get_brands, name="get_brands"),
     path("sites/", SiteListCreateAPIView.as_view(), name="site_list_create"),

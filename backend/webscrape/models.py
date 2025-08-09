@@ -1,5 +1,9 @@
 from django.db import models
 import jdatetime
+from django.core.validators import MinValueValidator, MaxValueValidator
+from django.core.exceptions import ValidationError
+from django.contrib.auth.models import AbstractUser
+from django.utils.translation import gettext_lazy as _
 
 
 class Site(models.Model):
@@ -20,9 +24,7 @@ class Site(models.Model):
 
 class SelectorConfig(models.Model):
     url_pattern = models.CharField(max_length=512, unique=True)
-    shop_name = models.CharField(
-        max_length=255, default="Unknown Shop"
-    )  # فیلد جدید اضافه شد
+    shop_name = models.CharField(max_length=255, default="Unknown Shop")  # فیلد جدید اضافه شد
     title_selector = models.TextField()
     price_selector = models.TextField()
     sale_price_selector = models.TextField(blank=True, null=True)
@@ -78,10 +80,18 @@ class Product(models.Model):
     type = models.CharField(max_length=100)
     sku = models.CharField(max_length=255, blank=True, null=True)
     price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
+    
     regular_price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
-    sale_price = models.DecimalField(
-        max_digits=20, decimal_places=2, null=True, blank=True
+    sale_price = models.DecimalField(max_digits=20, decimal_places=2, null=True, blank=True)
+    
+    discount_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, default=0,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="درصد تخفیف محصول"
     )
+    
+    use_company_price = models.BooleanField(default=False)
+    
     stock_quantity = models.IntegerField(default=0)
     stock_status = models.CharField(max_length=100, blank=True, null=True)
     categories = models.ManyToManyField(Category, blank=True)
@@ -103,11 +113,31 @@ class Product(models.Model):
     def __str__(self):
         return f"{self.site.name} - {self.name}"
 
+    def save(self, *args, **kwargs):
+        if self.use_company_price:
+            latest_company_price = self.company_prices.order_by('-created_at').first()
+            if latest_company_price:
+                self.regular_price = latest_company_price.price
+                discount_amount = (self.discount_percent / 100) * float(self.regular_price)
+                self.sale_price = float(self.regular_price) - discount_amount
+            else:
+                if not self.sale_price:
+                    self.sale_price = 0
+        else:
+            if self.regular_price and self.sale_price:
+                try:
+                    discount = (self.regular_price - self.sale_price) / self.regular_price * 100
+                    self.discount_percent = round(discount, 2)
+                except ZeroDivisionError:
+                    self.discount_percent = 0
+            else:
+                self.discount_percent = 0
+
+        super().save(*args, **kwargs)
+
 
 class ProductPriceHistory(models.Model):
-    product = models.ForeignKey(
-        Product, on_delete=models.CASCADE, related_name="price_history"
-    )
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="price_history")
     price = models.DecimalField(max_digits=20, decimal_places=0)
     recorded_at = models.DateTimeField(auto_now_add=True)
 
@@ -119,24 +149,12 @@ class ProductPriceHistory(models.Model):
         return f"{self.product.name} - {self.price} at {self.recorded_at}"
 
 
-from django.db import models
-import jdatetime
-
-
 class Offer(models.Model):
-    product = models.ForeignKey(
-        "Product", on_delete=models.CASCADE, related_name="offers"
-    )
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="offers")
     shop_name = models.CharField(max_length=255, default="Unknown")
     price = models.DecimalField(max_digits=12, decimal_places=2, default=0.0)
-    # فیلدهای قیمت اصلی و فروش را برگرداندیم تا داده‌ها کامل باشند
-    regular_price = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True
-    )
-    sale_price = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True
-    )
-
+    regular_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    sale_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     product_name = models.CharField(max_length=255, default="Unnamed Product")
     url = models.URLField(max_length=500, default="https://example.com")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -146,23 +164,11 @@ class Offer(models.Model):
         indexes = [models.Index(fields=["product", "created_at"])]
 
     def __str__(self):
-        return (
-            f"{self.shop_name} - {self.price} - {self.product_name} ({self.created_at})"
-        )
+        return f"{self.shop_name} - {self.price} - {self.product_name} ({self.created_at})"
 
     def get_jalali_date(self):
-        # این تابع به ماژول datetime نیاز دارد
         from datetime import datetime
-
-        return jdatetime.datetime.fromgregorian(datetime=self.created_at).strftime(
-            "%Y/%m/%d %H:%M"
-        )
-
-
-from django.db import models
-from django.contrib.auth.models import AbstractUser
-from django.utils.translation import gettext_lazy as _
-import jdatetime
+        return jdatetime.datetime.fromgregorian(datetime=self.created_at).strftime("%Y/%m/%d %H:%M")
 
 
 class CustomUser(AbstractUser):
@@ -204,9 +210,7 @@ class CustomUser(AbstractUser):
 
 
 class CompanyPrice(models.Model):
-    product = models.ForeignKey(
-        "Product", on_delete=models.CASCADE, related_name="company_prices"
-    )
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="company_prices")
     price = models.DecimalField(max_digits=15, decimal_places=2)
     carton_count = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -219,7 +223,7 @@ class ReferenceProduct(models.Model):
     sku = models.CharField(max_length=255, unique=True)
     name = models.CharField(max_length=255, blank=True, null=True)
     main_product = models.ForeignKey(
-        "Product",
+        Product,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -228,3 +232,6 @@ class ReferenceProduct(models.Model):
 
     def __str__(self):
         return f"{self.sku} - {self.name or 'بدون عنوان'}"
+    
+
+

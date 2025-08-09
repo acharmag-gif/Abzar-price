@@ -1,46 +1,32 @@
 from rest_framework import serializers
-from ..models import (
-    Product,
-    Category,
-    Brand,
-    Tag,
-    ProductPriceHistory,
-    Site,
-    CompanyPrice,
-    ReferenceProduct,
-)
+from django.core.validators import MinValueValidator, MaxValueValidator
+from ..models import Product, Category, Brand, Tag, ProductPriceHistory, Site, CompanyPrice, ReferenceProduct
 from .offer_serializers import OfferSerializer
-
 
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Category
         fields = ["id", "site", "woo_id", "name", "slug"]
 
-
 class BrandSerializer(serializers.ModelSerializer):
     class Meta:
         model = Brand
         fields = ["id", "site", "woo_id", "name", "slug"]
-
 
 class TagSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tag
         fields = ["id", "site", "woo_id", "name", "slug"]
 
-
 class ProductPriceHistorySerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductPriceHistory
         fields = ["price", "recorded_at"]
 
-
 class CompanyPriceSerializer(serializers.ModelSerializer):
     class Meta:
         model = CompanyPrice
         fields = ["id", "price", "carton_count", "created_at"]
-
 
 class ProductSerializer(serializers.ModelSerializer):
     categories = CategorySerializer(many=True, read_only=True)
@@ -52,6 +38,8 @@ class ProductSerializer(serializers.ModelSerializer):
     site_id = serializers.IntegerField(source="site.id", read_only=True)
     site_name = serializers.SerializerMethodField()
     reference_product_sku = serializers.SerializerMethodField()
+    use_company_price = serializers.BooleanField(read_only=True)
+    discount_percent = serializers.DecimalField(max_digits=5, decimal_places=2, read_only=True)
 
     class Meta:
         model = Product
@@ -68,6 +56,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "price",
             "regular_price",
             "sale_price",
+            "use_company_price",
+            "discount_percent",
             "brand",
             "categories",
             "tags",
@@ -97,19 +87,19 @@ class ProductSerializer(serializers.ModelSerializer):
         except ReferenceProduct.DoesNotExist:
             return None
 
-
 class ProductUpdateSerializer(serializers.ModelSerializer):
     site_id = serializers.IntegerField(write_only=True, required=True)
     woo_id = serializers.IntegerField(required=True)
+    brand = serializers.PrimaryKeyRelatedField(queryset=Brand.objects.all(), required=False, allow_null=True)
+    categories = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all(), many=True, required=False)
+    tags = serializers.PrimaryKeyRelatedField(queryset=Tag.objects.all(), many=True, required=False)
+    use_company_price = serializers.BooleanField(required=False)
 
-    brand = serializers.PrimaryKeyRelatedField(
-        queryset=Brand.objects.all(), required=False, allow_null=True
-    )
-    categories = serializers.PrimaryKeyRelatedField(
-        queryset=Category.objects.all(), many=True, required=False
-    )
-    tags = serializers.PrimaryKeyRelatedField(
-        queryset=Tag.objects.all(), many=True, required=False
+    discount_percent = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+        read_only=True,
     )
 
     class Meta:
@@ -126,6 +116,8 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
             "brand",
             "categories",
             "tags",
+            "use_company_price",
+            "discount_percent",
         ]
         extra_kwargs = {
             "name": {"required": False},
@@ -148,6 +140,7 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
             "brand",
             "categories",
             "tags",
+            "use_company_price",
         ]
 
         if not any(field in data for field in updatable_fields):
@@ -226,6 +219,10 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
         if brand is not None:
             instance.brand = brand
 
+        use_company_price = validated_data.pop("use_company_price", None)
+        if use_company_price is not None:
+            instance.use_company_price = use_company_price
+
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
 
@@ -245,6 +242,9 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
 
         categories = validated_data.pop("categories", [])
         tags = validated_data.pop("tags", [])
+
+        use_company_price = validated_data.pop("use_company_price", False)
+        validated_data["use_company_price"] = use_company_price
 
         product = Product.objects.create(**validated_data)
 

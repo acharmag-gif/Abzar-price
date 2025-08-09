@@ -3,7 +3,7 @@ import axios from "../utils/axiosInstance";
 import { useSearchParams, Link } from "react-router-dom";
 import ProductRowExpandable from "../components/ProductRowExpandable";
 import ProductEditModal from "../components/ProductEditModal";
-import { Pencil, ChartSpline, ImageOff } from "lucide-react";
+import { Pencil, ChartSpline } from "lucide-react";
 import { formatPrice } from "../utils/formatPrice";
 
 export default function Products() {
@@ -86,6 +86,7 @@ export default function Products() {
 
   const handleUpdateSuccess = useCallback(() => {
     fetchProducts();
+    closeModal();
   }, [fetchProducts]);
 
   const openModal = (product) => setSelectedProduct(product);
@@ -122,10 +123,11 @@ export default function Products() {
               loading="lazy"
               onError={(e) => {
                 e.target.onerror = null;
+                e.target.src = "/fallback-image.png"; // optional fallback image
               }}
             />
           ) : (
-            <div></div>
+            <div className="w-20 h-20 mx-auto bg-gray-100 rounded-2xl" />
           ),
       },
       {
@@ -133,7 +135,9 @@ export default function Products() {
         accessor: "name",
         className: "text-right px-2",
         render: (p) => (
-          <span className="text-sm truncate block max-w-xs">{p.name}</span>
+          <span className="text-sm truncate block max-w-xs" title={p.name}>
+            {p.name}
+          </span>
         ),
       },
       {
@@ -160,7 +164,7 @@ export default function Products() {
         accessor: "regular_price",
         className: "text-right px-2",
         render: (p) =>
-          p.regular_price ? (
+          p.regular_price != null ? (
             <span className="text-sm">
               {formatPrice(p.regular_price)} تومان
             </span>
@@ -173,7 +177,7 @@ export default function Products() {
         accessor: "price",
         className: "text-right px-2",
         render: (p) =>
-          p.price ? (
+          p.price != null ? (
             <span className="text-sm">{formatPrice(p.price)} تومان</span>
           ) : (
             "-"
@@ -249,6 +253,7 @@ export default function Products() {
           placeholder="جستجو..."
           className="input input-bordered input-primary w-full rounded-xl"
           spellCheck={false}
+          aria-label="جستجوی محصول"
         />
       </div>
 

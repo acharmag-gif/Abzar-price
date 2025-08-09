@@ -27,11 +27,13 @@ function CreatePriceList() {
   const abortControllerRef = useRef(null);
   const pageSize = 10;
 
+  // بارگذاری و بازیابی ویرایش‌ها از localStorage
   const [edits, setEdits] = useState(() => {
     const storedEdits = localStorage.getItem(`price_list_${brandId}`);
     return storedEdits ? JSON.parse(storedEdits) : {};
   });
 
+  // بارگذاری محصولات
   const fetchProducts = useCallback(async () => {
     if (!brandId) {
       setError("شناسه برند معتبر نیست.");
@@ -62,6 +64,7 @@ function CreatePriceList() {
       setTotalProducts(data.count || 0);
       setProducts(data.results || []);
 
+      // در fetchProducts فقط مقدار carton_count رو مقداردهی کن، disableCartonCount حذف شده:
       setEdits((prev) => {
         const newEdits = { ...prev };
         data.results.forEach((product) => {
@@ -70,11 +73,17 @@ function CreatePriceList() {
             cartonCount != null &&
             cartonCount !== "" &&
             !isNaN(Number(cartonCount));
+
           newEdits[product.id] = {
             ...newEdits[product.id],
             in_stock: product.in_stock ?? false,
-            carton_count: isValidCartonCount ? String(cartonCount) : "",
-            disableCartonCount: isValidCartonCount,
+            carton_count:
+              newEdits[product.id]?.carton_count !== undefined
+                ? newEdits[product.id].carton_count
+                : isValidCartonCount
+                ? String(cartonCount)
+                : "",
+            // disableCartonCount حذف شد
           };
         });
         localStorage.setItem(`price_list_${brandId}`, JSON.stringify(newEdits));
@@ -96,6 +105,7 @@ function CreatePriceList() {
     return () => abortControllerRef.current?.abort();
   }, [fetchProducts]);
 
+  // تغییر صفحه و پارامترهای جستجو
   const changePage = useCallback(
     (newPage) => {
       if (newPage < 1 || newPage > totalPages) return;
@@ -121,17 +131,17 @@ function CreatePriceList() {
     setSearchParams({ page: "1", search: "" });
   }, [setSearchParams]);
 
+  // تغییر مقدار ویرایش‌ها و ذخیره در localStorage
+  // در handleEditChange حذف شرط disableCartonCount و ذخیره لوکال استورج
   const handleEditChange = useCallback(
     (productId, field, value) => {
       setEdits((prev) => {
-        if (field === "carton_count" && prev[productId]?.disableCartonCount) {
-          return prev;
-        }
         const updated = {
           ...prev,
           [productId]: {
             ...prev[productId],
-            [field]: field === "in_stock" ? value === "true" : value,
+            [field]:
+              field === "in_stock" ? value === "true" || value === true : value,
           },
         };
         localStorage.setItem(`price_list_${brandId}`, JSON.stringify(updated));
@@ -141,6 +151,7 @@ function CreatePriceList() {
     [brandId]
   );
 
+  // ستون‌های جدول محصولات
   const columns = useMemo(
     () => [
       {
@@ -192,17 +203,12 @@ function CreatePriceList() {
           <input
             type="number"
             min="0"
-            className={`border border-gray-300 rounded-lg p-1.5 w-full text-left focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-              edits[product.id]?.disableCartonCount
-                ? "bg-gray-200 text-gray-500 cursor-not-allowed"
-                : ""
-            }`}
+            className="border border-gray-300 rounded-lg p-1.5 w-full text-left focus:outline-none focus:ring-2 focus:ring-blue-500"
             value={edits[product.id]?.carton_count || ""}
             onChange={(e) =>
               handleEditChange(product.id, "carton_count", e.target.value)
             }
             placeholder="تعداد"
-            disabled={edits[product.id]?.disableCartonCount}
           />
         ),
       },
@@ -210,6 +216,7 @@ function CreatePriceList() {
     [edits, handleEditChange]
   );
 
+  // ارسال لیست قیمت به سرور
   const handleSubmit = useCallback(async () => {
     const editedProducts = Object.entries(edits).filter(
       ([product_id, val]) =>
@@ -234,7 +241,7 @@ function CreatePriceList() {
             brand_id: Number(brandId),
           };
           return axios
-            .post("/company-price/add/", payload)
+            .post("/company-price/", payload)
             .then((res) => ({ product_id, status: res.status }))
             .catch((err) => ({
               product_id,
