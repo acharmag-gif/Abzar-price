@@ -32,7 +32,7 @@ export default function Products() {
     if (trimmedSearch.length >= 2) {
       params.set("search", trimmedSearch);
     }
-    return `all-products/?${params.toString()}`;
+    return `products-reference/?${params.toString()}`;
   }, [page, searchQuery]);
 
   const fetchProducts = useCallback(async () => {

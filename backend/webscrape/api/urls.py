@@ -9,7 +9,7 @@ from webscrape.controllers.web_seclector_controller import SelectorConfigListCre
 from webscrape.controllers.company_price_controller import add_company_price_view,get_company_prices_by_brand
 from webscrape.controllers.brand_controller import get_brands
 from webscrape.controllers.site_controller import SiteListCreateAPIView,SiteRetrieveUpdateDestroyAPIView
-
+from webscrape.controllers.product_reference_controller import get_reference_products_controller
 from ..controllers.accounts_controller import SignupView,CustomTokenObtainPairView,UserProfileView,ProtectedResourceView
 from ..controllers.product_controller import get_filtered_products_controller
 from ..controllers.sku_controller import get_reference_by_sku
@@ -26,6 +26,7 @@ urlpatterns = [
     path("scrapetorob/", torob_controller.torob_scrape_view, name="torob_scrape"),
     path("scrape/", ProductScrapeAPIView.as_view(), name="product_scrape"),
     # Products
+    path("products-reference/", get_reference_products_controller, name="products_reference"),
     path("all-products/", get_filtered_products_controller, name="api_products"),
     path("products/<int:pk>/", get_product_detail_controller, name="product_detail"),
     path("products/update-sync/",ProductUpdateSyncAPIView.as_view(),name="product-update-sync"),
