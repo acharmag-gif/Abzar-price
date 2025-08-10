@@ -10,17 +10,23 @@ from webscrape.controllers.company_price_controller import add_company_price_vie
 from webscrape.controllers.brand_controller import get_brands
 from webscrape.controllers.site_controller import SiteListCreateAPIView,SiteRetrieveUpdateDestroyAPIView
 from webscrape.controllers.product_reference_controller import get_reference_products_controller
-from ..controllers.accounts_controller import SignupView,CustomTokenObtainPairView,UserProfileView,ProtectedResourceView
+from ..controllers.accounts_controller import SignupView,CustomTokenObtainPairView,UserProfileView,ProtectedResourceView,ListUsersView,CreateAdminUserView
 from ..controllers.product_controller import get_filtered_products_controller
 from ..controllers.sku_controller import get_reference_by_sku
+from ..controllers.UpdateUserRole_controller import UpdateUserView
+
 
 
 urlpatterns = [
+    # Users
+    path('create-admin/', CreateAdminUserView.as_view(), name='create_admin_user'),
     path("signup/", SignupView.as_view(), name="signup"),
     path("login/", CustomTokenObtainPairView.as_view(), name="login"),
     path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("profile/", UserProfileView.as_view(), name="user_profile"),
     path("protected/", ProtectedResourceView.as_view(), name="protected_resource"),
+    path('users/', ListUsersView.as_view(), name='list_users'),
+    path('users/<str:username>/role/', UpdateUserView.as_view(), name='update_user_role'),
     # WooCommerce and Scraping
     path("get-woocommerce-products/",woo_controller.WooCommerceSyncAPIView.as_view(),name="sync_wc_products"),
     path("scrapetorob/", torob_controller.torob_scrape_view, name="torob_scrape"),

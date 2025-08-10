@@ -13,6 +13,7 @@ import LoginForm from "../page/Login";
 import Signup from "../page/signup";
 import ProtectedRoute from "../utils/ProtectedRoute";
 import SelectorConfigPage from "../page/SelectorConfigPage";
+import VendorPrices from "../page/VendorPrices";
 
 const router = createBrowserRouter([
   {
@@ -40,6 +41,7 @@ const router = createBrowserRouter([
           { path: "settings/sites", element: <SitesSettings /> },
           { path: "create-price-list", element: <CompanyPriceList /> },
           { path: "create-price-list/:brandId", element: <CreatePriceList /> },
+          { path: "VendorPrices", element: <VendorPrices /> },
         ],
       },
     ],

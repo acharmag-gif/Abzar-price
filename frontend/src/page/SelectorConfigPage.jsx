@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "../utils/axiosInstance";
-import { toast } from "react-toastify";
+import { toast, ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 import ProductTable from "../components/ProductTable";
 import SelectorConfigModal from "../components/SelectorConfigModal";
 import { Plus } from "lucide-react";
@@ -151,6 +152,7 @@ export default function SelectorConfigPage() {
 
   return (
     <div className="p-6">
+      <ToastContainer position="bottom-left" />
       <div className="max-w-7xl mx-auto">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-2xl font-bold text-gray-800">

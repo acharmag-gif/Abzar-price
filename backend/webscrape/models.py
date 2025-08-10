@@ -79,7 +79,7 @@ class Product(models.Model):
     sku = models.CharField(max_length=255, blank=True, null=True)
     price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
     regular_price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
-    sale_price = models.DecimalField(max_digits=20, decimal_places=0, null=True, blank=True)  # تغییر به decimal_places=0
+    sale_price = models.DecimalField(max_digits=20, decimal_places=0, null=True, blank=True)
     discount_percent = models.DecimalField(
         max_digits=5, decimal_places=2, default=0,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
@@ -112,7 +112,6 @@ class Product(models.Model):
         if self.use_company_price:
             latest_company_price = self.company_prices.order_by('-created_at').first()
             if latest_company_price:
-                # تبدیل CompanyPrice.price به عدد صحیح
                 self.regular_price = Decimal(str(latest_company_price.price)).quantize(Decimal('1'))
                 if self.discount_percent > 0:
                     discount_amount = (self.discount_percent / 100) * self.regular_price
@@ -137,7 +136,6 @@ class Product(models.Model):
                 self.sale_price = None
             logger.info(f"محصول {self.id}: use_company_price=False, regular_price={self.regular_price}, sale_price={self.sale_price}")
 
-        # تنظیم price برای ووکامرس
         self.price = self.sale_price if self.sale_price is not None and self.sale_price < self.regular_price else self.regular_price
         logger.info(f"محصول {self.id}: price نهایی={self.price}")
 
@@ -185,10 +183,11 @@ class CustomUser(AbstractUser):
             ("admin", "Admin"),
             ("user", "User"),
             ("vendor", "Vendor"),
+            ("superadmin", "Superadmin"),  # اضافه کردن نقش superadmin
         ],
         default="user",
         verbose_name=_("Role"),
-        help_text=_("User role in the system (e.g., Admin, User, Vendor)"),
+        help_text=_("User role in the system (e.g., Admin, User, Vendor, Superadmin)"),
     )
     phone_number = models.CharField(
         max_length=15,

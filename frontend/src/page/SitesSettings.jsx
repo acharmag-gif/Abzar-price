@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import axios from "../utils/axiosInstance";
-import GenericTable from "../components/GenericTable"; // Import the new component
+import GenericTable from "../components/GenericTable";
 import SiteModal from "../components/SiteModal";
 import { Plus } from "lucide-react";
+import toast, { Toaster } from "react-hot-toast";
 
 export default function SitesSettings() {
   const [sites, setSites] = useState([]);
@@ -97,6 +98,17 @@ export default function SitesSettings() {
     fetchSites();
   }, [fetchSites]);
 
+  // نمایش پیام‌ها به صورت Toast در پایین سمت راست
+  useEffect(() => {
+    if (!alertMessage) return;
+
+    if (alertMessage.type === "success") {
+      toast.success(alertMessage.text);
+    } else if (alertMessage.type === "error") {
+      toast.error(alertMessage.text);
+    }
+  }, [alertMessage]);
+
   const columns = [
     { header: "نام سایت", accessor: "name" },
     {
@@ -172,6 +184,7 @@ export default function SitesSettings() {
 
   return (
     <div className="p-6">
+      <Toaster position="bottom-right" />
       <div className="max-w-7xl mx-auto">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-2xl font-bold text-gray-900">
@@ -185,16 +198,6 @@ export default function SitesSettings() {
             افزودن سایت جدید
           </button>
         </div>
-
-        {alertMessage && (
-          <div
-            className={`alert ${
-              alertMessage.type === "success" ? "alert-success" : "alert-error"
-            } mb-4 text-sm`}
-          >
-            {alertMessage.text}
-          </div>
-        )}
 
         {loading ? (
           <div className="flex justify-center items-center h-64">

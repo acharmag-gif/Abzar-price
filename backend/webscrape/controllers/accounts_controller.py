@@ -1,8 +1,8 @@
-# accounts/views.py
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework import status
+from django.contrib.auth import get_user_model
 
 from ..serializers.auth_serializers import (
     SignupSerializer,
@@ -12,6 +12,8 @@ from ..serializers.auth_serializers import (
 )
 from ..services.accounts_services import login_user, register_user, get_user_profile
 
+User = get_user_model()
+
 
 class SignupView(APIView):
     permission_classes = [AllowAny]
@@ -19,11 +21,45 @@ class SignupView(APIView):
     def post(self, request):
         serializer = SignupSerializer(data=request.data)
         if serializer.is_valid():
-            result = register_user(serializer.validated_data)
+            data = serializer.validated_data
+            # نقش و دسترسی‌ها را override می‌کنیم تا فقط user ساخته شود
+            data["role"] = "user"
+            data["is_staff"] = False
+            data["is_superuser"] = False
+            result = register_user(data)
             if "error" in result:
                 return Response(result, status=status.HTTP_400_BAD_REQUEST)
             return Response(result, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CreateAdminUserView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        data = request.data.copy()
+        role = data.get("role")
+
+        if role not in ["admin", "vendor", "user", "superadmin"]:
+            return Response(
+                {"error": "Invalid role"}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # از ثبت‌نام معمولی درخواست ساخت user ممنوعه اینجا
+        if role == "user":
+            return Response(
+                {"error": "Use signup API for creating normal users"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        data["role"] = role
+        data["is_staff"] = role in ["admin", "superadmin"]
+        data["is_superuser"] = role == "superadmin"
+
+        result = register_user(data)
+        if "error" in result:
+            return Response(result, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result, status=status.HTTP_201_CREATED)
 
 
 class CustomTokenObtainPairView(APIView):
@@ -46,6 +82,7 @@ class CustomTokenObtainPairView(APIView):
                             "email": user.email,
                             "first_name": user.first_name,
                             "last_name": user.last_name,
+                            "role": getattr(user, "role", None),
                         },
                     },
                     status=status.HTTP_200_OK,
@@ -75,3 +112,13 @@ class ProtectedResourceView(APIView):
             }
         )
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class ListUsersView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        users = User.objects.all().values(
+            "id", "username", "email", "role", "first_name", "last_name"
+        )
+        return Response(list(users))

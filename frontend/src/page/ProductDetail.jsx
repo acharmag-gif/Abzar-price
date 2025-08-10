@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useParams } from "react-router-dom";
 import axios from "../utils/axiosInstance";
 import moment from "jalali-moment";
@@ -7,45 +7,51 @@ import InfoRow from "../components/microComponnet/InfoRow";
 import PriceTrendChart from "../components/microComponnet/PriceTrendChart";
 import OfferAccordion from "../components/OfferAccordion";
 import { Tag, BadgePercent, ShoppingCart, ListOrdered } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 
 function ProductDetail() {
   const { id } = useParams();
-  const [product, setProduct] = useState({});
   const [torobUrl, setTorobUrl] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [relatedSites, setRelatedSites] = useState([]);
-  const [loadingSites, setLoadingSites] = useState(false);
+  const [loadingSubmit, setLoadingSubmit] = useState(false);
+
+  // react-query برای دریافت محصول و سایت‌های مرتبط
+  const fetchProduct = async () => {
+    const res = await axios.get(`/products/${id}/`);
+    return res.data;
+  };
 
   const fetchRelatedSites = async (sku) => {
-    if (!sku) return;
-    setLoadingSites(true);
-    try {
-      const res = await axios.get(`/reference-products/${sku}/`);
-      setRelatedSites(res.data.related_products || []);
-    } catch (error) {
-      console.error("خطا در دریافت سایت‌های مرتبط:", error);
-      setRelatedSites([]);
-    } finally {
-      setLoadingSites(false);
-    }
-  };
-  const fetchProduct = async () => {
-    if (!id) return;
-    try {
-      const res = await axios.get(`/products/${id}/`);
-      setProduct(res.data);
-      if (res.data.sku) fetchRelatedSites(res.data.sku);
-    } catch (error) {
-      console.error("خطا در دریافت محصول:", error);
-    }
+    if (!sku) return [];
+    const res = await axios.get(`/reference-products/${sku}/`);
+    return res.data.related_products || [];
   };
 
-  // دریافت اطلاعات در بار اول
-  useEffect(() => {
-    fetchProduct();
-  }, [id]);
+  const {
+    data: product,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["product", id],
+    queryFn: fetchProduct,
+    enabled: !!id,
+    retry: 1,
+  });
 
-  const offers = (product.offers || []).map((offer) => ({
+  const {
+    data: relatedSites = [],
+    isLoading: loadingSites,
+    refetch: refetchSites,
+  } = useQuery({
+    queryKey: ["relatedSites", product?.sku],
+    queryFn: () => fetchRelatedSites(product?.sku),
+    enabled: !!product?.sku,
+    retry: 1,
+  });
+
+  // محاسبه آفرها و آخرین آفر
+  const offers = (product?.offers || []).map((offer) => ({
     price: offer.price,
     date: offer.created_at,
   }));
@@ -56,10 +62,10 @@ function ProductDetail() {
     ? moment(latestOffer.date).locale("fa").format("YYYY/MM/DD HH:mm")
     : "نامشخص";
 
-  // ✅ ارسال لینک و سپس دریافت مجدد اطلاعات
+  // ارسال لینک به سرور
   const handleSubmitScrape = async () => {
     if (!torobUrl || !id) return;
-    setLoading(true);
+    setLoadingSubmit(true);
     const isTorobLink = torobUrl.includes("https://torob.com/");
     const apiEndpoint = isTorobLink ? "/scrapetorob/" : "/scrape/";
 
@@ -71,16 +77,33 @@ function ProductDetail() {
 
       alert("درخواست ثبت شد!");
       setTorobUrl("");
-
-      // 🟢 دریافت مجدد محصول
-      await fetchProduct();
+      // دریافت مجدد اطلاعات محصول و سایت‌ها
+      await refetch();
+      await refetchSites();
     } catch (error) {
       alert("خطا در ثبت لینک");
       console.error(error);
     } finally {
-      setLoading(false);
+      setLoadingSubmit(false);
     }
   };
+
+  if (isLoading)
+    return (
+      <div className="text-center py-20 text-gray-500 text-lg font-medium">
+        در حال بارگذاری...
+      </div>
+    );
+
+  if (isError)
+    return (
+      <div className="text-center text-red-600 py-20 text-lg font-medium">
+        خطا در دریافت اطلاعات محصول
+        <br />
+        {error?.message || ""}
+      </div>
+    );
+
   return (
     <div className="w-full font-sans">
       <div className="flex flex-col lg:flex-row gap-6 justify-center pt-10 px-4">
@@ -90,6 +113,10 @@ function ProductDetail() {
               src={product.image_url}
               alt={product.name}
               className="w-full max-h-80 object-contain rounded-2xl"
+              onError={(e) => {
+                e.target.onerror = null;
+                e.target.src = "/fallback-image.png";
+              }}
             />
           </div>
 
@@ -151,11 +178,9 @@ function ProductDetail() {
 
       <div>
         <div className="flex gap-6">
-          <div className="w-full lg:w-4/7 gap-4 mt-6 p-4 bg-white rounded-3x">
+          <div className="w-full lg:w-4/7 gap-4 mt-6 p-4 bg-white rounded-3xl">
             <div className="hidden lg:block w-full h-52 rounded-3xl shadow-sm bg-white p-6 top-24">
-              <h3 className="text-lg font-semibold mb-4 text-gray-800">
-                استخراج
-              </h3>
+              <h3 className="text-lg font-semibold mb-4 text-gray-800">استخراج</h3>
               <input
                 type="text"
                 placeholder="لینک محصول را وارد کنید"
@@ -165,15 +190,15 @@ function ProductDetail() {
               />
               <button
                 onClick={handleSubmitScrape}
-                disabled={loading || !torobUrl}
+                disabled={loadingSubmit || !torobUrl}
                 className={`w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-4 rounded ${
-                  loading ? "opacity-50 cursor-not-allowed" : ""
+                  loadingSubmit ? "opacity-50 cursor-not-allowed" : ""
                 }`}
               >
-                {loading ? "در حال ارسال..." : "ارسال به اسکرپر ترب"}
+                {loadingSubmit ? "در حال ارسال..." : "ارسال به اسکرپر ترب"}
               </button>
             </div>
-            <div className="offers-list w-full gap-4 mt-6 p-4 bg-white rounded-3x overflow-auto">
+            <div className="offers-list w-full gap-4 mt-6 p-4 bg-white rounded-3xl overflow-auto">
               <OfferAccordion offers={product.offers || []} />
             </div>
           </div>
@@ -193,9 +218,9 @@ function ProductDetail() {
                 {relatedSites.map((item) => (
                   <a
                     key={item.id}
-                    href={item.permalink} // ✅ اضافه شدن لینک به تگ a
-                    target="_blank" // ✅ باز شدن لینک در تب جدید
-                    rel="noopener noreferrer" // ✅ افزایش امنیت
+                    href={item.permalink}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex items-center justify-between border border-gray-100 hover:border-blue-400 transition rounded-xl p-3 shadow-sm"
                   >
                     <div className="flex flex-col">

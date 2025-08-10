@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { href, Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   Gauge,
   ShoppingCart,
@@ -9,19 +9,25 @@ import {
   ChevronDown,
   Building2,
   LucideFileOutput,
+  User2Icon,
 } from "lucide-react";
 
 const navItems = [
   { label: "داشبورد", href: "/", icon: Gauge },
   { label: "محصولات", icon: ShoppingCart, href: "/products" },
   { label: "لیست شرکت", href: "/create-price-list", icon: Building2 },
+  { label: "لیست همکار", href: "/VendorPrices", icon: User2Icon },
   { label: "کاربران", href: "/users", icon: Users },
   {
     label: "تنظیمات",
     icon: Settings,
     children: [
       { label: "مدیریت سایت‌ها", href: "/settings/sites", icon: Building2 },
-      { label: "استخراج قیمت", href: "/settings/SelectorConfig", icon: LucideFileOutput },
+      {
+        label: "استخراج قیمت",
+        href: "/settings/SelectorConfig",
+        icon: LucideFileOutput,
+      },
     ],
   },
 ];
@@ -111,11 +117,7 @@ export default function Sidebar() {
               {children && isExpanded && open && (
                 <ul>
                   {children.map(
-                    ({
-                      label: childLabel,
-                      href: childHref,
-                      icon: ChildIcon,
-                    }) => {
+                    ({ label: childLabel, href: childHref, icon: ChildIcon }) => {
                       const isChildCurrent = location.pathname === childHref;
                       return (
                         <li key={childLabel}>

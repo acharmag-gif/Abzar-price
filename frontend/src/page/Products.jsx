@@ -1,33 +1,27 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import axios from "../utils/axiosInstance";
 import { useSearchParams, Link } from "react-router-dom";
 import ProductRowExpandable from "../components/ProductRowExpandable";
 import ProductEditModal from "../components/ProductEditModal";
 import { Pencil, ChartSpline } from "lucide-react";
 import { formatPrice } from "../utils/formatPrice";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import toast from "react-hot-toast";
 
 export default function Products() {
-  const [products, setProducts] = useState([]);
-  const [selectedProduct, setSelectedProduct] = useState(null);
-  const [error, setError] = useState(null);
-  const [searchText, setSearchText] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [pagination, setPagination] = useState({
-    hasNext: false,
-    hasPrevious: false,
-  });
-  const [expandedRow, setExpandedRow] = useState(null);
-
   const [searchParams, setSearchParams] = useSearchParams();
   const page = parseInt(searchParams.get("page") || "1", 10);
   const searchQuery = searchParams.get("search") || "";
 
-  const abortControllerRef = useRef(null);
+  const [searchText, setSearchText] = useState(searchQuery);
+  const [expandedRow, setExpandedRow] = useState(null);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+
+  const queryClient = useQueryClient();
 
   const buildUrl = useCallback(() => {
     const params = new URLSearchParams();
     params.set("page", page.toString());
-
     const trimmedSearch = searchQuery.trim();
     if (trimmedSearch.length >= 2) {
       params.set("search", trimmedSearch);
@@ -35,34 +29,37 @@ export default function Products() {
     return `products-reference/?${params.toString()}`;
   }, [page, searchQuery]);
 
-  const fetchProducts = useCallback(async () => {
-    if (abortControllerRef.current) abortControllerRef.current.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+  const {
+    data,
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ["products", page, searchQuery],
+    queryFn: async () => {
+      const res = await axios.get(buildUrl());
+      return res.data;
+    },
+    keepPreviousData: true,
+    staleTime: 5 * 60 * 1000,
+    onError: (err) => {
+      console.error("خطا در دریافت محصولات:", err);
+      toast.error("دریافت محصولات با خطا مواجه شد.");
+    },
+  });
 
-    setError(null);
-    setLoading(true);
-
-    try {
-      const { data } = await axios.get(buildUrl(), {
-        signal: controller.signal,
-      });
-      setProducts(data.results || []);
-      setPagination({ hasNext: !!data.next, hasPrevious: !!data.previous });
-    } catch (err) {
-      if (axios.isCancel?.(err) || err.name === "CanceledError") return;
-      console.error("Failed to fetch products:", err);
-      setError("دریافت محصولات با خطا مواجه شد.");
-      setProducts([]);
-      setPagination({ hasNext: false, hasPrevious: false });
-    } finally {
-      setLoading(false);
-    }
-  }, [buildUrl]);
-
-  useEffect(() => {
-    setSearchText(searchQuery);
-  }, [searchQuery]);
+  const mutation = useMutation({
+    mutationFn: (updatedProduct) =>
+      axios.put(`/products/${updatedProduct.id}/`, updatedProduct),
+    onSuccess: () => {
+      toast.success("محصول با موفقیت ویرایش شد");
+      queryClient.invalidateQueries(["products"]);
+      closeModal();
+    },
+    onError: () => {
+      toast.error("خطا در ویرایش محصول");
+    },
+  });
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -77,21 +74,6 @@ export default function Products() {
     return () => clearTimeout(handler);
   }, [searchText, searchQuery, setSearchParams]);
 
-  useEffect(() => {
-    fetchProducts();
-    return () => {
-      if (abortControllerRef.current) abortControllerRef.current.abort();
-    };
-  }, [fetchProducts]);
-
-  const handleUpdateSuccess = useCallback(() => {
-    fetchProducts();
-    closeModal();
-  }, [fetchProducts]);
-
-  const openModal = (product) => setSelectedProduct(product);
-  const closeModal = () => setSelectedProduct(null);
-
   const goToPage = (newPage) => {
     if (newPage >= 1) {
       const newParams = { page: newPage.toString() };
@@ -99,6 +81,9 @@ export default function Products() {
       setSearchParams(newParams);
     }
   };
+
+  const openModal = (product) => setSelectedProduct(product);
+  const closeModal = () => setSelectedProduct(null);
 
   const columns = React.useMemo(
     () => [
@@ -123,7 +108,7 @@ export default function Products() {
               loading="lazy"
               onError={(e) => {
                 e.target.onerror = null;
-                e.target.src = "/fallback-image.png"; // optional fallback image
+                e.target.src = "/fallback-image.png";
               }}
             />
           ) : (
@@ -152,9 +137,7 @@ export default function Products() {
         className: "text-right px-2",
         render: (p) =>
           p.latest_company_price?.price != null ? (
-            <span className="text-sm">
-              {formatPrice(p.latest_company_price.price)} تومان
-            </span>
+            <span className="text-sm">{formatPrice(p.latest_company_price.price)} تومان</span>
           ) : (
             "-"
           ),
@@ -165,9 +148,7 @@ export default function Products() {
         className: "text-right px-2",
         render: (p) =>
           p.regular_price != null ? (
-            <span className="text-sm">
-              {formatPrice(p.regular_price)} تومان
-            </span>
+            <span className="text-sm">{formatPrice(p.regular_price)} تومان</span>
           ) : (
             "-"
           ),
@@ -188,16 +169,11 @@ export default function Products() {
         accessor: "discount_percentage",
         className: "text-right w-16 px-2",
         render: (p) => {
-          if (
-            p.regular_price != null &&
-            p.price != null &&
-            p.regular_price > p.price
-          ) {
-            const discount =
-              ((p.regular_price - p.price) / p.regular_price) * 100;
+          if (p.regular_price != null && p.price != null && p.regular_price > p.price) {
+            const discount = ((p.regular_price - p.price) / p.regular_price) * 100;
             return <span className="text-sm">{discount.toFixed(1)}%</span>;
           }
-          return "-";
+          return p.discount_percent;
         },
       },
       {
@@ -259,13 +235,13 @@ export default function Products() {
 
       <div className="flex-1 overflow-hidden pt-1">
         <div className="bg-white rounded-xl shadow-md w-full h-full overflow-y-auto p-6 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100 no-scrollbar">
-          {loading ? (
+          {isLoading ? (
             <div className="text-center py-20 text-gray-500 text-lg font-medium">
               در حال بارگذاری...
             </div>
-          ) : error ? (
+          ) : isError ? (
             <div className="text-center text-red-600 py-20 text-lg font-medium">
-              {error}
+              دریافت محصولات با خطا مواجه شد.
             </div>
           ) : (
             <table className="w-full border-collapse table-auto">
@@ -274,9 +250,7 @@ export default function Products() {
                   {columns.map((col, idx) => (
                     <th
                       key={idx}
-                      className={`${col.className || ""} ${
-                        col.width || ""
-                      } py-3 px-2 text-right border-b border-gray-300`}
+                      className={`${col.className || ""} ${col.width || ""} py-3 px-2 text-right border-b border-gray-300`}
                     >
                       {col.header}
                     </th>
@@ -284,7 +258,7 @@ export default function Products() {
                 </tr>
               </thead>
               <tbody>
-                {products.map((product) => (
+                {data?.results?.map((product) => (
                   <ProductRowExpandable
                     key={product.id}
                     product={product}
@@ -303,7 +277,7 @@ export default function Products() {
       <div className="flex justify-center gap-3 mt-4">
         <button
           className="btn btn-sm btn-outline"
-          disabled={!pagination.hasPrevious || loading}
+          disabled={!data?.previous || isLoading}
           onClick={() => goToPage(page - 1)}
           aria-label="صفحه قبل"
         >
@@ -312,7 +286,7 @@ export default function Products() {
         <button className="btn btn-sm btn-disabled cursor-default">{`صفحه ${page}`}</button>
         <button
           className="btn btn-sm btn-outline"
-          disabled={!pagination.hasNext || loading}
+          disabled={!data?.next || isLoading}
           onClick={() => goToPage(page + 1)}
           aria-label="صفحه بعد"
         >
@@ -324,7 +298,11 @@ export default function Products() {
         <ProductEditModal
           product={selectedProduct}
           onClose={closeModal}
-          onUpdateSuccess={handleUpdateSuccess}
+          onUpdateSuccess={() => {
+            queryClient.invalidateQueries(["products"]);
+            closeModal();
+          }}
+          mutation={mutation} // اگر نیاز بود میتونی اینجا پاس بدی
         />
       )}
     </div>

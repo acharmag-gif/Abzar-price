@@ -64,7 +64,7 @@ function CreatePriceList() {
       setTotalProducts(data.count || 0);
       setProducts(data.results || []);
 
-      // در fetchProducts فقط مقدار carton_count رو مقداردهی کن، disableCartonCount حذف شده:
+      // مقداردهی carton_count و in_stock
       setEdits((prev) => {
         const newEdits = { ...prev };
         data.results.forEach((product) => {
@@ -83,7 +83,6 @@ function CreatePriceList() {
                 : isValidCartonCount
                 ? String(cartonCount)
                 : "",
-            // disableCartonCount حذف شد
           };
         });
         localStorage.setItem(`price_list_${brandId}`, JSON.stringify(newEdits));
@@ -132,7 +131,6 @@ function CreatePriceList() {
   }, [setSearchParams]);
 
   // تغییر مقدار ویرایش‌ها و ذخیره در localStorage
-  // در handleEditChange حذف شرط disableCartonCount و ذخیره لوکال استورج
   const handleEditChange = useCallback(
     (productId, field, value) => {
       setEdits((prev) => {
@@ -179,7 +177,6 @@ function CreatePriceList() {
           );
         },
       },
-
       {
         header: "قیمت شرکت",
         className: "w-[20%] px-2",
@@ -298,10 +295,13 @@ function CreatePriceList() {
           <span className="text-gray-600">در حال بارگذاری...</span>
         </div>
       )}
+
       {error && <p className="text-red-600 mb-4 text-sm">{error}</p>}
+
       {!loadingProducts && !error && !products.length && (
         <p className="text-gray-600 mb-4 text-sm">محصولی یافت نشد.</p>
       )}
+
       {!loadingProducts && products.length > 0 && (
         <div className="mb-4 text-gray-600 text-sm">
           {totalProducts} محصول یافت شد
