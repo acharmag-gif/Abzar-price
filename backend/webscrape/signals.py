@@ -1,69 +1,54 @@
 from django.db.models.signals import post_save
 from django.dispatch import receiver
-from .models import CompanyPrice, Product
-from .services.update_product_service import update_and_sync_product
 from decimal import Decimal
 import logging
+from .models import CompanyPrice, Product
+from .services.update_product_service import update_and_sync_product
 
 logger = logging.getLogger(__name__)
 
 @receiver(post_save, sender=CompanyPrice)
-def update_product_price_on_company_price_change(sender, instance, created, **kwargs):
+def update_product_on_company_price_change(sender, instance, created, **kwargs):
+    """
+    وقتی یک CompanyPrice ذخیره می‌شود، اگر محصول use_company_price=True داشته باشد،
+    قیمت محصول به‌روزرسانی شده و با ووکامرس همگام‌سازی می‌شود، مشابه کنترلر.
+    """
     try:
-        # بارگذاری مجدد محصول برای اطمینان از گرفتن مقدار به‌روز تخفیف
-        product = Product.objects.get(id=instance.product.id)
+        product = Product.objects.select_related('site').get(id=instance.product.id)
 
-        discount_percent = Decimal(str(product.discount_percent or 0))
-        if discount_percent < 0 or discount_percent > 100:
-            logger.warning(
-                f"درصد تخفیف نامعتبر {discount_percent} برای محصول {product.id}، مقدار به 0 تنظیم شد."
-            )
-            discount_percent = Decimal('0.0')
+        # فقط اگر محصول از قیمت شرکت استفاده کند و این آخرین CompanyPrice باشد
+        if not product.use_company_price:
+            logger.info(f"محصول {product.id} از قیمت شرکت استفاده نمی‌کند، به‌روزرسانی انجام نشد.")
+            return
 
-        regular_price = Decimal(str(instance.price))
-        discount_amount = regular_price * discount_percent / 100
-        sale_price = regular_price - discount_amount
+        latest_company_price = product.company_prices.order_by('-created_at').first()
+        if not latest_company_price:
+            logger.warning(f"هیچ CompanyPrice برای محصول {product.id} یافت نشد.")
+            return
+        if latest_company_price.id != instance.id:
+            logger.info(f"رکورد CompanyPrice {instance.id} آخرین قیمت برای محصول {product.id} نیست، رد شد.")
+            return
 
-        # گرد کردن قیمت‌ها به عدد صحیح
-        regular_price = regular_price.to_integral_value()
-        sale_price = sale_price.to_integral_value()
-
-        # اگر sale_price صفر یا منفی باشد، آن را None کنید
-        if sale_price <= 0:
-            logger.warning(
-                f"قیمت فروش ({sale_price}) صفر یا منفی برای محصول {product.id} است. تخفیف اعمال نمی‌شود."
-            )
-            sale_price = None
-
-        # تضمین اینکه قیمت فروش از قیمت عادی بیشتر نشود
-        if sale_price is not None and sale_price > regular_price:
-            logger.warning(
-                f"قیمت فروش ({sale_price}) بزرگ‌تر از قیمت عادی ({regular_price}) برای محصول {product.id} است. اصلاح شد."
-            )
-            sale_price = regular_price
-
+        # آماده‌سازی داده برای سرویس update_and_sync_product
         data = {
             "woo_id": product.woo_id,
             "site_id": product.site_id,
-            "regular_price": regular_price,
-            "sale_price": sale_price,
+            "regular_price": Decimal(str(latest_company_price.price)).quantize(Decimal('1')),
             "use_company_price": True,
+            "discount_percent": product.discount_percent,
         }
 
-        logger.info(
-            f"در حال ارسال داده به ووکامرس برای محصول {product.id}: regular_price={regular_price}, sale_price={sale_price}"
-        )
+        logger.info(f"داده‌های ارسالی به سرویس update_and_sync_product برای محصول {product.id}: {data}")
 
+        # فراخوانی سرویس برای به‌روزرسانی و همگام‌سازی
         result = update_and_sync_product(data)
 
         if not result.get("success", False):
-            logger.error(
-                f"خطا در به‌روزرسانی و سینک محصول به ووکامرس پس از تغییر قیمت شرکت: {result}"
-            )
+            logger.error(f"خطا در به‌روزرسانی محصول {product.id}: {result.get('error')}")
         else:
-            logger.info(f"محصول {product.id} با موفقیت به‌روزرسانی و سینک شد.")
+            logger.info(f"محصول {product.id} با موفقیت به‌روزرسانی و با ووکامرس همگام‌سازی شد.")
 
     except Product.DoesNotExist:
         logger.error(f"محصول با شناسه {instance.product.id} یافت نشد.")
     except Exception as e:
-        logger.error(f"خطا در به‌روزرسانی قیمت محصول {instance.product.id}: {e}")
+        logger.error(f"خطا در به‌روزرسانی محصول {instance.product.id}: {e}")

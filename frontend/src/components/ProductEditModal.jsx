@@ -3,18 +3,16 @@ import InputField from "./microComponnet/InputField";
 import { X, Percent, Tag } from "lucide-react";
 import axios from "../utils/axiosInstance";
 
-// فرمت قیمت: فقط عدد ساده بدون کاما و اعشار (چون خواستی بدون جداکننده باشه)
+// فرمت قیمت به صورت رشته ساده عددی
 export function formatPrice(price) {
   if (price === undefined || price === null || isNaN(price)) return "";
-  const number = Number(price);
-  return number.toString();
+  return Number(price).toString();
 }
 
-// حذف فرمت قیمت (فقط حذف کاما که اینجا نیست اما برای اطمینان)
-const unformatPrice = (formattedPrice) =>
-  formattedPrice?.toString().replace(/,/g, "") || "";
+// حذف کاما از رشته قیمت (اگر بود)
+const unformatPrice = (str) => str?.toString().replace(/,/g, "") || "";
 
-// محاسبه درصد تخفیف
+// محاسبه درصد تخفیف بر اساس قیمت اصلی و فروش
 const calcDiscountPercent = (regular, sale) => {
   const reg = parseFloat(unformatPrice(regular));
   const sal = parseFloat(unformatPrice(sale));
@@ -23,7 +21,7 @@ const calcDiscountPercent = (regular, sale) => {
   return percent ? percent.toFixed(2).replace(/\.00$/, "") : "0";
 };
 
-// مقایسه فرم بدون درصد تخفیف
+// مقایسه آبجکت فرم بدون در نظر گرفتن درصد تخفیف
 const areFormsEqual = (obj1, obj2) => {
   const clean1 = { ...obj1 };
   const clean2 = { ...obj2 };
@@ -38,6 +36,8 @@ export default function ProductEditModal({
   onUpdateSuccess,
 }) {
   const initialData = useRef({});
+
+  // فرم داده‌ها
   const [formData, setFormData] = useState({
     name: "",
     regular_price: "",
@@ -49,84 +49,71 @@ export default function ProductEditModal({
     discount_percent: "0",
   });
 
+  // قیمت شرکت
   const [companyPrice, setCompanyPrice] = useState(null);
+  // خطاها و وضعیت بارگذاری
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [companyPriceError, setCompanyPriceError] = useState("");
 
-  // جدا نگه داشتن مقدار قیمت بدون فرمت برای تایپ
+  // نگهداری مقدار ورودی‌های خام قیمت برای کنترل کامل
   const [regularPriceRaw, setRegularPriceRaw] = useState("");
   const [salePriceRaw, setSalePriceRaw] = useState("");
 
-  // مقداردهی اولیه فرم و قیمت شرکت
+  // مقداردهی اولیه فرم و قیمت شرکت از محصول ورودی
   useEffect(() => {
-    if (product) {
-      const stockStatus = product.stock_status ?? "instock";
-      const regularPrice = product.regular_price ?? product.price ?? "";
-      const salePrice = product.sale_price ?? "";
+    if (!product) return;
 
-      // استخراج قیمت شرکت (latest_company_price ممکنه آبجکت یا عدد باشه)
-      let latestCompanyPrice = null;
-      if (product.latest_company_price) {
-        if (
-          typeof product.latest_company_price === "object" &&
-          product.latest_company_price.price
-        ) {
-          latestCompanyPrice = parseFloat(product.latest_company_price.price);
-        } else if (!isNaN(parseFloat(product.latest_company_price))) {
-          latestCompanyPrice = parseFloat(product.latest_company_price);
-        }
+    const stockStatus = product.stock_status ?? "instock";
+    const regularPrice = product.regular_price ?? product.price ?? "";
+    const salePrice = product.sale_price ?? "";
+
+    // قیمت شرکت می‌تواند عدد یا آبجکت باشد
+    let latestCompanyPrice = null;
+    if (product.latest_company_price) {
+      if (
+        typeof product.latest_company_price === "object" &&
+        product.latest_company_price.price
+      ) {
+        latestCompanyPrice = parseFloat(product.latest_company_price.price);
+      } else if (!isNaN(parseFloat(product.latest_company_price))) {
+        latestCompanyPrice = parseFloat(product.latest_company_price);
       }
-
-      if (latestCompanyPrice !== null && !isNaN(latestCompanyPrice)) {
-        setCompanyPrice(latestCompanyPrice);
-        setCompanyPriceError("");
-      } else {
-        setCompanyPrice(null);
-        setCompanyPriceError("قیمت شرکت برای این برند موجود نیست.");
-      }
-
-      // مقدار اولیه قیمت ها بدون فرمت
-      setRegularPriceRaw(regularPrice.toString());
-      setSalePriceRaw(salePrice.toString());
-
-      setFormData({
-        name: product.name ?? "",
-        regular_price: regularPrice.toString(),
-        sale_price: salePrice.toString(),
-        stock_status: stockStatus,
-        stock_quantity:
-          stockStatus === "outofstock"
-            ? "0"
-            : product.stock_quantity?.toString() ?? "1",
-        status: product.status ?? "publish",
-        use_company_price: product.use_company_price ?? false,
-        discount_percent:
-          product.discount_percent !== undefined && product.discount_percent !== null
-            ? product.discount_percent.toString()
-            : "0",
-      });
-
-      initialData.current = {
-        name: product.name ?? "",
-        regular_price: regularPrice.toString(),
-        sale_price: salePrice.toString(),
-        stock_status: stockStatus,
-        stock_quantity:
-          stockStatus === "outofstock"
-            ? "0"
-            : product.stock_quantity?.toString() ?? "1",
-        status: product.status ?? "publish",
-        use_company_price: product.use_company_price ?? false,
-        discount_percent:
-          product.discount_percent !== undefined && product.discount_percent !== null
-            ? product.discount_percent.toString()
-            : "0",
-      };
     }
+
+    if (latestCompanyPrice !== null && !isNaN(latestCompanyPrice)) {
+      setCompanyPrice(latestCompanyPrice);
+      setCompanyPriceError("");
+    } else {
+      setCompanyPrice(null);
+      setCompanyPriceError("قیمت شرکت برای این برند موجود نیست.");
+    }
+
+    setRegularPriceRaw(regularPrice.toString());
+    setSalePriceRaw(salePrice.toString());
+
+    const initial = {
+      name: product.name ?? "",
+      regular_price: regularPrice.toString(),
+      sale_price: salePrice.toString(),
+      stock_status: stockStatus,
+      stock_quantity:
+        stockStatus === "outofstock"
+          ? "0"
+          : product.stock_quantity?.toString() ?? "1",
+      status: product.status ?? "publish",
+      use_company_price: product.use_company_price ?? false,
+      discount_percent:
+        product.discount_percent !== undefined && product.discount_percent !== null
+          ? product.discount_percent.toString()
+          : "0",
+    };
+
+    setFormData(initial);
+    initialData.current = initial;
   }, [product]);
 
-  // تغییرات فرم
+  // تغییرات در فرم با منطق ویژه برای موارد خاص
   const handleChange = useCallback(
     (e) => {
       const { name, value, type, checked } = e.target;
@@ -135,15 +122,17 @@ export default function ProductEditModal({
       setFormData((prev) => {
         const newState = { ...prev, [name]: newValue };
 
+        // تغییر تعداد موجودی بر اساس وضعیت انبار
         if (name === "stock_status") {
           newState.stock_quantity = newValue === "outofstock" ? "0" : "1";
         }
 
+        // استفاده از قیمت شرکت
         if (name === "use_company_price") {
           if (newValue && companyPrice !== null) {
             newState.regular_price = companyPrice.toString();
             setRegularPriceRaw(companyPrice.toString());
-            // محاسبه قیمت فروش بر اساس درصد تخفیف موجود
+
             const discountPercent = parseFloat(prev.discount_percent) || 0;
             const salePriceCalc = companyPrice * (1 - discountPercent / 100);
             newState.sale_price = salePriceCalc.toString();
@@ -152,7 +141,7 @@ export default function ProductEditModal({
           } else if (newValue && companyPrice === null) {
             setError("قیمت شرکت برای این برند موجود نیست.");
           } else {
-            // بازگرداندن به حالت اولیه
+            // بازگردانی به داده اولیه
             newState.regular_price = initialData.current.regular_price;
             newState.sale_price = initialData.current.sale_price;
             newState.discount_percent = initialData.current.discount_percent || "0";
@@ -168,42 +157,42 @@ export default function ProductEditModal({
     [companyPrice]
   );
 
-  // تغییر درصد تخفیف
-  const handleDiscountPercentChange = useCallback((e) => {
-    const percentValue = e.target.value;
-    const percent = parseFloat(percentValue);
-    const regPrice = parseFloat(unformatPrice(formData.regular_price));
+  // تغییر درصد تخفیف و محاسبه خودکار قیمت فروش
+  const handleDiscountPercentChange = useCallback(
+    (e) => {
+      const percentValue = e.target.value;
+      const percent = parseFloat(percentValue);
+      const regPrice = parseFloat(unformatPrice(formData.regular_price));
 
-    setFormData((prev) => {
-      let newSalePrice = "";
-      if (
-        !isNaN(percent) &&
-        percent >= 0 &&
-        percent <= 100 &&
-        !isNaN(regPrice) &&
-        regPrice > 0
-      ) {
-        newSalePrice = (regPrice - (regPrice * percent) / 100).toString();
-      }
-      setSalePriceRaw(newSalePrice);
-      return {
-        ...prev,
-        discount_percent: percentValue,
-        sale_price: newSalePrice,
-      };
-    });
-  }, [formData.regular_price]);
+      setFormData((prev) => {
+        let newSalePrice = "";
+        if (
+          !isNaN(percent) &&
+          percent >= 0 &&
+          percent <= 100 &&
+          !isNaN(regPrice) &&
+          regPrice > 0
+        ) {
+          newSalePrice = (regPrice * (1 - percent / 100)).toString();
+        }
+        setSalePriceRaw(newSalePrice);
+        return {
+          ...prev,
+          discount_percent: percentValue,
+          sale_price: newSalePrice,
+        };
+      });
+    },
+    [formData.regular_price]
+  );
 
-  // تغییر قیمت فروش
+  // تغییر قیمت فروش و محاسبه درصد تخفیف برعکس
   const handleSalePriceChange = useCallback((e) => {
     const val = e.target.value.replace(/,/g, "");
     if (/^\d*\.?\d*$/.test(val)) {
       setSalePriceRaw(val);
       setFormData((prev) => {
-        const newDiscountPercent = calcDiscountPercent(
-          prev.regular_price,
-          val
-        );
+        const newDiscountPercent = calcDiscountPercent(prev.regular_price, val);
         return {
           ...prev,
           sale_price: val,
@@ -213,7 +202,7 @@ export default function ProductEditModal({
     }
   }, []);
 
-  // تغییر قیمت اصلی
+  // تغییر قیمت اصلی و محاسبه قیمت فروش بر اساس درصد تخفیف فعلی
   const handleRegularPriceChange = useCallback((e) => {
     const val = e.target.value.replace(/,/g, "");
     if (/^\d*\.?\d*$/.test(val)) {
@@ -234,7 +223,7 @@ export default function ProductEditModal({
     }
   }, []);
 
-  // اعتبارسنجی فرم
+  // اعتبارسنجی فرم قبل از ارسال
   const validateForm = useCallback(() => {
     setError("");
     const hasChanged = !areFormsEqual(formData, initialData.current);
@@ -268,16 +257,18 @@ export default function ProductEditModal({
     return true;
   }, [formData]);
 
-  // ارسال فرم
+  // ارسال داده‌ها به سرور
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     if (!validateForm()) return;
+
     setLoading(true);
     try {
       const payload = {};
       for (const key in formData) {
         if (key === "discount_percent" || key === "use_company_price") continue;
+
         if (formData[key] !== initialData.current[key]) {
           let value = formData[key];
           if (["regular_price", "sale_price"].includes(key)) {
@@ -290,9 +281,10 @@ export default function ProductEditModal({
       }
       payload.woo_id = product.woo_id;
       payload.site_id = product.site?.id || product.site;
-      // ارسال discount_percent و use_company_price به بک‌اند
+      // ارسال discount_percent و use_company_price
       payload.discount_percent = parseFloat(formData.discount_percent) || 0;
       payload.use_company_price = formData.use_company_price;
+
       await axios.put(`/products/update-sync/`, payload);
       onUpdateSuccess?.();
       onClose();
@@ -328,7 +320,7 @@ export default function ProductEditModal({
             disabled
           />
 
-          {/* بخش قیمت */}
+          {/* قیمت */}
           <div className="p-4 rounded-lg space-y-3">
             <InputField
               label="قیمت عادی"
@@ -353,7 +345,7 @@ export default function ProductEditModal({
               <span>خواندن قیمت از لیست شرکت</span>
             </label>
 
-            {/* درصد تخفیف و قیمت فروش همیشه فعال و قابل ویرایش هستند */}
+            {/* درصد تخفیف و قیمت فروش */}
             <div className="grid grid-cols-2 gap-3">
               <InputField
                 label={
