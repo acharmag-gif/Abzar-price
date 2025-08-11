@@ -63,13 +63,16 @@ const Users = () => {
   const queryClient = useQueryClient();
 
   // بررسی نقش superadmin
-  const isSuperAdmin = JSON.parse(localStorage.getItem("user"))?.role === "superadmin";
+  const isSuperAdmin =
+    JSON.parse(localStorage.getItem("user"))?.role === "superadmin";
 
   // دریافت کاربران
   const { data: users = [], isLoading } = useQuery({
     queryKey: ["users"],
     queryFn: async () => {
-      const res = await axios.get("/users/", { headers: { "Cache-Control": "no-cache" } });
+      const res = await axios.get("/users/", {
+        headers: { "Cache-Control": "no-cache" },
+      });
       return res.data;
     },
     onError: () => toast.error("خطا در دریافت کاربران"),
@@ -78,15 +81,24 @@ const Users = () => {
   // ویرایش کاربر
   const mutation = useMutation({
     mutationFn: (updatedUser) =>
-      axios.patch(`/users/${updatedUser.id}/role/`, updatedUser), // اصلاح مسیر PATCH
+      axios.patch(`/users/${updatedUser.id}/role/`, updatedUser),
     onSuccess: () => {
       toast.success("کاربر با موفقیت ویرایش شد");
       queryClient.invalidateQueries({ queryKey: ["users"] });
       setEditingUser(null);
-      setFormData({ id: "", username: "", email: "", role: "", first_name: "", last_name: "" });
+      setFormData({
+        id: "",
+        username: "",
+        email: "",
+        role: "",
+        first_name: "",
+        last_name: "",
+      });
     },
     onError: (error) => {
-      toast.error(`خطا در ذخیره اطلاعات: ${error.response?.data?.error || error.message}`);
+      toast.error(
+        `خطا در ذخیره اطلاعات: ${error.response?.data?.error || error.message}`
+      );
     },
   });
 
@@ -117,7 +129,14 @@ const Users = () => {
   // لغو ویرایش
   const cancelEdit = () => {
     setEditingUser(null);
-    setFormData({ id: "", username: "", email: "", role: "", first_name: "", last_name: "" });
+    setFormData({
+      id: "",
+      username: "",
+      email: "",
+      role: "",
+      first_name: "",
+      last_name: "",
+    });
   };
 
   // ذخیره تغییرات
@@ -147,13 +166,23 @@ const Users = () => {
       <SearchBar filterText={filterText} onFilterChange={setFilterText} />
 
       {isLoading ? (
-        <div className="text-center animate-pulse text-gray-500">در حال بارگذاری...</div>
+        <div className="text-center animate-pulse text-gray-500">
+          در حال بارگذاری...
+        </div>
       ) : (
-        <UserList users={filteredUsers} onEdit={startEdit} isSuperAdmin={isSuperAdmin} />
+        <UserList
+          users={filteredUsers}
+          onEdit={startEdit}
+          isSuperAdmin={isSuperAdmin}
+        />
       )}
 
       {editingUser && (
-        <EditUserModal user={formData} onSave={saveUser} onCancel={cancelEdit} />
+        <EditUserModal
+          user={formData}
+          onSave={saveUser}
+          onCancel={cancelEdit}
+        />
       )}
     </div>
   );

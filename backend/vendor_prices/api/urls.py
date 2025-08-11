@@ -1,6 +1,12 @@
-from django.urls import path
-from vendor_prices.controllers.vendor_prices_controllers import VendorPriceListCreateView
+# vendor_prices/api/urls.py
+from rest_framework.routers import DefaultRouter
+from vendor_prices.views.vendor_selected_product_viewset import VendorSelectedProductViewSet
+from vendor_prices.views.price_list_viewsets import (
+    PriceListVendorViewSet,
+)
 
-urlpatterns = [
-    path("vendor-price-lists/",VendorPriceListCreateView.as_view(),name="vendor-price-list-create",)
-    ]
+router = DefaultRouter()
+router.register('vendor-selected-products', VendorSelectedProductViewSet, basename='vendor-selected-products')
+router.register('pricelistsvendor', PriceListVendorViewSet, basename='pricelistsvendor')
+
+urlpatterns = router.urls

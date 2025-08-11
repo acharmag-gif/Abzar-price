@@ -11,3 +11,8 @@ playwright
 openpyxl
 woocommerce
 djangorestframework-simplejwt
+redis
+celery
+django-celery-results
+django-environ
+python-dotenv

@@ -1,313 +1,101 @@
-import React, { useState, useEffect } from "react";
+// src/page/Login.jsx
+import React, { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
+import { Lock, Smartphone, Eye, EyeOff } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { loginUser, sendOtp, verifyOtp } from "../redux/authSlice"; // مسیر authSlice رو درست کن
-import { Lock, Smartphone } from "lucide-react";
+import { loginUser, clearError } from "../redux/authSlice";
+import { useAuth } from "../contexts/AuthContext";
+
+const OTP_ENABLED = false;
 
 export default function LoginForm() {
-  const [mode, setMode] = useState("password"); // password | otp
-  const [phoneForOtp, setPhoneForOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpCooldown, setOtpCooldown] = useState(0);
-
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-    setError,
-    reset,
-  } = useForm();
-
+  const [mode, setMode] = useState("password");
+  const [showPass, setShowPass] = useState(false);
+  const { register, handleSubmit, setError, reset, formState: { errors, isSubmitting } } = useForm();
   const dispatch = useDispatch();
-  const { loading, error } = useSelector((state) => state.auth);
+  const { loading, error } = useSelector(s => s.auth);
   const navigate = useNavigate();
+  const { refreshAuth } = useAuth();
+  useEffect(() => { dispatch(clearError()); }, [mode, dispatch]);
 
-  // Timer for OTP resend cooldown
-  useEffect(() => {
-    let timer;
-    if (otpCooldown > 0) {
-      timer = setTimeout(() => setOtpCooldown(otpCooldown - 1), 1000);
-    }
-    return () => clearTimeout(timer);
-  }, [otpCooldown]);
-
-  // Password login handler
   const onPasswordLogin = async (data) => {
     try {
+      await refreshAuth();
       await dispatch(loginUser({ username: data.username, password: data.password })).unwrap();
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError("password", {
-        type: "manual",
-        message: err || "نام کاربری یا رمز عبور اشتباه است",
-      });
-    }
-  };
-
-  // Send OTP handler
-  const onSendOtp = async (data, event) => {
-    event.preventDefault();
-    try {
-      await dispatch(sendOtp(data.phone)).unwrap();
-      setPhoneForOtp(data.phone);
-      setOtpSent(true);
-      setOtpCooldown(60);
-      reset({ phone: data.phone });
-    } catch (err) {
-      setError("phone", {
-        type: "manual",
-        message: err || "ارسال کد موفق نبود",
-      });
-    }
-  };
-
-  // Verify OTP handler
-  const onVerifyOtp = async (data, event) => {
-    event.preventDefault();
-    try {
-      await dispatch(verifyOtp({ phone: phoneForOtp, otp: data.otp })).unwrap();
-      navigate("/dashboard", { replace: true });
-    } catch (err) {
-      setError("otp", {
-        type: "manual",
-        message: err || "کد تأیید اشتباه است",
-      });
+      setError("password", { type: "manual", message: err || "نام کاربری یا رمز اشتباه است" });
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-gray-200 p-4 sm:p-6 md:p-8">
-      <div className="w-full max-w-5xl min-h-[650px] bg-white/90 backdrop-blur-lg rounded-2xl shadow-2xl border border-gray-100 flex flex-col md:flex-row overflow-hidden transition-all duration-300">
-        {/* Left image section */}
-        <div
-          className="hidden md:block w-1/2 bg-cover bg-center"
-          style={{ backgroundImage: "url('/industry.jpg')" }}
-        />
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 to-gray-200 p-4">
+      <div className="w-full max-w-6xl bg-white/90 backdrop-blur-md rounded-2xl shadow-2xl border border-gray-100 overflow-hidden grid grid-cols-1 md:grid-cols-2">
+        <div className="hidden md:block bg-center bg-cover" style={{ backgroundImage: "url('/industry.jpg')" }} />
+        <div className="p-6 sm:p-8 lg:p-10">
+          <h1 className="text-2xl sm:text-3xl font-bold text-center mb-8">ورود به حساب</h1>
 
-        {/* Right form section */}
-        <div className="w-full md:w-1/2 p-6 sm:p-8 lg:p-10 flex flex-col justify-center">
-          <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 text-center mb-8 sm:mb-10">
-            ورود به حساب کاربری
-          </h2>
-
-          {/* Mode switcher links */}
-          <div className="flex justify-center mb-8 gap-6 sm:gap-8">
-            <div
-              onClick={() => {
-                setMode("password");
-                setOtpSent(false);
-                reset();
-              }}
-              className={`flex items-center gap-2 px-3 py-1 cursor-pointer transition-all duration-200 text-sm font-medium ${
-                mode === "password"
-                  ? "text-blue-600 border-b-2 border-blue-600"
-                  : "text-gray-600 hover:text-blue-600 hover:border-b-2 hover:border-blue-600"
-              }`}
+          <div className="flex justify-center gap-8 mb-8">
+            <button
+              type="button"
+              onClick={() => { setMode("password"); reset(); }}
+              className={`flex items-center gap-2 pb-1 text-sm font-medium border-b-2 ${mode === "password" ? "text-blue-600 border-blue-600" : "text-gray-600 border-transparent hover:text-blue-600"}`}
             >
-              <Lock size={18} />
-              ورود با رمز عبور
-            </div>
-            <div
-              onClick={() => {
-                setMode("otp");
-                setOtpSent(false);
-                reset();
-              }}
-              className={`flex items-center gap-2 px-3 py-1 cursor-pointer transition-all duration-200 text-sm font-medium ${
-                mode === "otp"
-                  ? "text-blue-600 border-b-2 border-blue-600"
-                  : "text-gray-600 hover:text-blue-600 hover:border-b-2 hover:border-blue-600"
-              }`}
-            >
-              <Smartphone size={18} />
-              ورود با کد تأیید
-            </div>
+              <Lock size={18} /> ورود با رمز
+            </button>
+            {OTP_ENABLED && (
+              <button
+                type="button"
+                onClick={() => { setMode("otp"); reset(); }}
+                className={`flex items-center gap-2 pb-1 text-sm font-medium border-b-2 ${mode === "otp" ? "text-blue-600 border-blue-600" : "text-gray-600 border-transparent hover:text-blue-600"}`}
+              >
+                <Smartphone size={18} /> ورود با کد
+              </button>
+            )}
           </div>
 
-          {/* Error display */}
-          {error && (
-            <div className="text-red-500 text-sm bg-red-100 p-2 rounded-md mb-4 text-center">
-              {error}
-            </div>
-          )}
+          {error && <div className="text-red-600 text-sm bg-red-100 p-2 rounded mb-4 text-center">{String(error)}</div>}
 
-          {/* Form container with fixed height */}
-          <div className="flex flex-col min-h-[400px]">
-            {/* Password form */}
+          <div className="space-y-6">
             {mode === "password" && (
-              <form
-                onSubmit={handleSubmit(onPasswordLogin)}
-                className="flex flex-col gap-6"
-                noValidate
-              >
+              <form onSubmit={handleSubmit(onPasswordLogin)} noValidate className="space-y-5">
                 <div>
                   <input
                     type="text"
                     placeholder="نام کاربری"
-                    {...register("username", {
-                      required: "نام کاربری الزامی است",
-                      minLength: {
-                        value: 3,
-                        message: "نام کاربری حداقل ۳ کاراکتر باشد",
-                      },
-                    })}
                     autoComplete="username"
-                    className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white/50 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200 text-sm text-right font-medium"
                     dir="rtl"
+                    className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+                    {...register("username", { required: "نام کاربری الزامی است", minLength: { value: 3, message: "حداقل ۳ کاراکتر" } })}
                   />
-                  {errors.username && (
-                    <p className="text-red-500 text-xs mt-1 font-medium">
-                      {errors.username.message}
-                    </p>
-                  )}
+                  {errors.username && <p className="text-red-600 text-xs mt-1">{errors.username.message}</p>}
                 </div>
 
-                <div>
+                <div className="relative">
                   <input
-                    type="password"
+                    type={showPass ? "text" : "password"}
                     placeholder="رمز عبور"
-                    {...register("password", {
-                      required: "رمز عبور الزامی است",
-                      minLength: {
-                        value: 6,
-                        message: "رمز عبور باید حداقل ۶ کاراکتر باشد",
-                      },
-                    })}
                     autoComplete="current-password"
-                    className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white/50 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200 text-sm text-right font-medium"
                     dir="rtl"
+                    className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm pr-10"
+                    {...register("password", { required: "رمز عبور الزامی است", minLength: { value: 6, message: "حداقل ۶ کاراکتر" } })}
                   />
-                  {errors.password && (
-                    <p className="text-red-500 text-xs mt-1 font-medium">
-                      {errors.password.message}
-                    </p>
-                  )}
+                  <button type="button" onClick={() => setShowPass(s => !s)} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700">
+                    {showPass ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                  {errors.password && <p className="text-red-600 text-xs mt-1">{errors.password.message}</p>}
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting || loading}
-                  className="bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 active:scale-95 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-                >
+                <button type="submit" disabled={isSubmitting || loading} className="w-full bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 active:scale-95 transition disabled:opacity-50">
                   {loading ? "در حال ورود..." : "ورود"}
                 </button>
 
-                <div className="flex gap-6 justify-end text-sm text-gray-600">
-                  <button
-                    type="button"
-                    onClick={() => navigate("/register")}
-                    className="underline hover:text-blue-600 transition-colors duration-200"
-                  >
-                    ثبت نام
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate("/forgot-password")}
-                    className="underline hover:text-blue-600 transition-colors duration-200"
-                  >
-                    فراموشی رمز عبور؟
-                  </button>
+                <div className="flex justify-between text-xs sm:text-sm text-gray-600">
+                  <button type="button" onClick={() => navigate("/register")} className="hover:text-blue-600 underline">ثبت نام</button>
+                  <button type="button" onClick={() => navigate("/forgot-password")} className="hover:text-blue-600 underline">فراموشی رمز؟</button>
                 </div>
               </form>
-            )}
-
-            {/* OTP form */}
-            {mode === "otp" && (
-              <>
-                {!otpSent && (
-                  <form
-                    onSubmit={handleSubmit(onSendOtp)}
-                    className="flex flex-col gap-6"
-                    noValidate
-                  >
-                    <div>
-                      <input
-                        type="tel"
-                        placeholder="شماره موبایل"
-                        {...register("phone", {
-                          required: "شماره موبایل الزامی است",
-                          pattern: {
-                            value: /^09\d{9}$/,
-                            message: "شماره موبایل نامعتبر است",
-                          },
-                        })}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white/50 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200 text-sm text-right font-medium"
-                        dir="rtl"
-                      />
-                      {errors.phone && (
-                        <p className="text-red-500 text-xs mt-1 font-medium">
-                          {errors.phone.message}
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={isSubmitting || loading || otpCooldown > 0}
-                      className="bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 active:scale-95 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-                    >
-                      {otpCooldown > 0
-                        ? `ارسال مجدد کد (${otpCooldown}s)`
-                        : loading
-                        ? "در حال ارسال..."
-                        : "ارسال کد تأیید"}
-                    </button>
-                  </form>
-                )}
-
-                {otpSent && (
-                  <form
-                    onSubmit={handleSubmit(onVerifyOtp)}
-                    className="flex flex-col gap-6"
-                    noValidate
-                  >
-                    <p className="text-center mb-4 text-gray-600 text-sm font-medium">
-                      کد تأیید برای شماره {phoneForOtp} ارسال شد
-                    </p>
-
-                    <div>
-                      <input
-                        type="text"
-                        placeholder="کد تأیید (OTP)"
-                        {...register("otp", {
-                          required: "کد تأیید الزامی است",
-                          pattern: {
-                            value: /^\d{4,6}$/,
-                            message: "کد تأیید نامعتبر است",
-                          },
-                        })}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white/50 text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200 text-sm text-right font-medium"
-                        dir="rtl"
-                      />
-                      {errors.otp && (
-                        <p className="text-red-500 text-xs mt-1 font-medium">
-                          {errors.otp.message}
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={isSubmitting || loading}
-                      className="bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 active:scale-95 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
-                    >
-                      {loading ? "در حال تأیید..." : "تأیید و ورود"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpSent(false);
-                        reset();
-                      }}
-                      className="mt-4 text-right text-sm text-gray-600 hover:text-blue-600 font-medium transition-colors duration-200"
-                    >
-                      تغییر شماره موبایل
-                    </button>
-                  </form>
-                )}
-              </>
             )}
           </div>
         </div>

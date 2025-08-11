@@ -1,3 +1,4 @@
+// src/redux/authSlice.js
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import axios from "../utils/axiosInstance";
 
@@ -5,58 +6,14 @@ export const loginUser = createAsyncThunk(
   "auth/loginUser",
   async ({ username, password }, { rejectWithValue }) => {
     try {
-      const response = await axios.post("/login/", { username, password });
-
-      if (!response.data.access || !response.data.refresh) {
-        throw new Error("توکن‌های دسترسی دریافت نشدند");
-      }
-
-      localStorage.setItem("accessToken", response.data.access);
-      localStorage.setItem("refreshToken", response.data.refresh);
-      localStorage.setItem("user", JSON.stringify(response.data.user || null));
-
-      return {
-        access: response.data.access,
-        refresh: response.data.refresh,
-        user: response.data.user || null,
-      };
-    } catch (error) {
-      console.error("loginUser error:", error.response?.data?.detail || error.message);
-      return rejectWithValue(error.response?.data?.detail || error.message);
-    }
-  }
-);
-
-export const sendOtp = createAsyncThunk(
-  "auth/sendOtp",
-  async (phone, { rejectWithValue }) => {
-    try {
-      await axios.post("/send-otp/", { phone });
-      return phone;
-    } catch (error) {
-      console.error("sendOtp error:", error.response?.data?.message || error.message);
-      return rejectWithValue(error.response?.data?.message || "ارسال کد موفق نبود");
-    }
-  }
-);
-
-export const verifyOtp = createAsyncThunk(
-  "auth/verifyOtp",
-  async ({ phone, otp }, { rejectWithValue }) => {
-    try {
-      const response = await axios.post("/verify-otp/", { phone, otp });
-      if (!response.data.access) {
-        throw new Error("توکن دسترسی دریافت نشد");
-      }
-      localStorage.setItem("accessToken", response.data.access);
-      localStorage.setItem("user", JSON.stringify(response.data.user || null));
-      return {
-        access: response.data.access,
-        user: response.data.user || null,
-      };
-    } catch (error) {
-      console.error("verifyOtp error:", error.response?.data?.message || error.message);
-      return rejectWithValue(error.response?.data?.message || "کد تأیید اشتباه است");
+      const { data } = await axios.post("/login/", { username, password });
+      if (!data.access || !data.refresh) throw new Error("توکن دریافت نشد");
+      localStorage.setItem("accessToken", data.access);
+      localStorage.setItem("refreshToken", data.refresh);
+      localStorage.setItem("user", JSON.stringify(data.user || null));
+      return { access: data.access, refresh: data.refresh, user: data.user || null };
+    } catch (e) {
+      return rejectWithValue(e?.response?.data?.detail || "ورود ناموفق");
     }
   }
 );
@@ -65,12 +22,11 @@ export const fetchUserProfile = createAsyncThunk(
   "auth/fetchUserProfile",
   async (_, { rejectWithValue }) => {
     try {
-      const response = await axios.get("/profile/");
-      localStorage.setItem("user", JSON.stringify(response.data));
-      return response.data;
-    } catch (error) {
-      console.error("fetchUserProfile error:", error);
-      return rejectWithValue("خطا در دریافت پروفایل کاربر");
+      const { data } = await axios.get("/profile/");
+      localStorage.setItem("user", JSON.stringify(data));
+      return data;
+    } catch {
+      return rejectWithValue("خطا در دریافت پروفایل");
     }
   }
 );
@@ -80,28 +36,26 @@ export const refreshToken = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const refresh = localStorage.getItem("refreshToken");
-      if (!refresh) {
-        throw new Error("توکن رفرش موجود نیست");
-      }
-
-      const response = await axios.post("/token/refresh/", { refresh });
-
-      if (!response.data.access) {
-        throw new Error("توکن دسترسی جدید دریافت نشد");
-      }
-
-      localStorage.setItem("accessToken", response.data.access);
-      return response.data.access;
-    } catch (error) {
-      console.error("refreshToken error:", error.response?.data?.detail || error.message);
-      return rejectWithValue(error.response?.data?.detail || "خطا در تمدید توکن");
+      if (!refresh) throw new Error("رفرش موجود نیست");
+      const { data } = await axios.post("/token/refresh/", { refresh });
+      if (!data.access) throw new Error("access جدید نیامد");
+      localStorage.setItem("accessToken", data.access);
+      return data.access;
+    } catch {
+      return rejectWithValue("تمدید ناموفق");
     }
   }
 );
 
-const initialUser = localStorage.getItem("user")
-  ? JSON.parse(localStorage.getItem("user"))
-  : null;
+// اگر OTP نداری فعلا غیر فعال باشه
+export const sendOtp = createAsyncThunk("auth/sendOtp", async () => {
+  return Promise.reject("OTP فعال نیست");
+});
+export const verifyOtp = createAsyncThunk("auth/verifyOtp", async () => {
+  return Promise.reject("OTP فعال نیست");
+});
+
+const initialUser = localStorage.getItem("user") ? JSON.parse(localStorage.getItem("user")) : null;
 
 const authSlice = createSlice({
   name: "auth",
@@ -112,7 +66,7 @@ const authSlice = createSlice({
     loading: false,
     error: null,
     isAuthenticated: !!localStorage.getItem("accessToken"),
-    initialized: false,
+    initialized: true,
   },
   reducers: {
     logout(state) {
@@ -126,84 +80,33 @@ const authSlice = createSlice({
       localStorage.removeItem("refreshToken");
       localStorage.removeItem("user");
     },
-    initialize(state) {
-      state.initialized = true;
-    },
-    clearError(state) {
-      state.error = null;
-    },
+    clearError(state) { state.error = null; },
   },
-  extraReducers: (builder) => {
-    builder
-      .addCase(loginUser.pending, (state) => {
-        state.loading = true;
-        state.error = null;
+  extraReducers: (b) => {
+    b
+      .addCase(loginUser.pending, (s) => { s.loading = true; s.error = null; })
+      .addCase(loginUser.fulfilled, (s, a) => {
+        s.loading = false;
+        s.accessToken = a.payload.access;
+        s.refreshToken = a.payload.refresh;
+        s.user = a.payload.user;
+        s.isAuthenticated = true;
       })
-      .addCase(loginUser.fulfilled, (state, action) => {
-        state.loading = false;
-        state.accessToken = action.payload.access;
-        state.refreshToken = action.payload.refresh;
-        state.user = action.payload.user;
-        state.isAuthenticated = true;
-      })
-      .addCase(loginUser.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      })
-      .addCase(sendOtp.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(sendOtp.fulfilled, (state) => {
-        state.loading = false;
-      })
-      .addCase(sendOtp.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      })
-      .addCase(verifyOtp.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(verifyOtp.fulfilled, (state, action) => {
-        state.loading = false;
-        state.accessToken = action.payload.access;
-        state.user = action.payload.user;
-        state.isAuthenticated = true;
-      })
-      .addCase(verifyOtp.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      })
-      .addCase(fetchUserProfile.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(fetchUserProfile.fulfilled, (state, action) => {
-        state.loading = false;
-        state.user = action.payload;
-        state.isAuthenticated = true;
-      })
-      .addCase(fetchUserProfile.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
-      })
-      .addCase(refreshToken.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(refreshToken.fulfilled, (state, action) => {
-        state.loading = false;
-        state.accessToken = action.payload;
-        state.isAuthenticated = true;
-      })
-      .addCase(refreshToken.rejected, (state, action) => {
-        state.loading = false;
-        state.accessToken = null;
-        state.refreshToken = null;
-        state.user = null;
-        state.isAuthenticated = false;
-        state.error = action.payload;
+      .addCase(loginUser.rejected, (s, a) => { s.loading = false; s.error = a.payload; })
+
+      .addCase(fetchUserProfile.pending, (s) => { s.loading = true; s.error = null; })
+      .addCase(fetchUserProfile.fulfilled, (s, a) => { s.loading = false; s.user = a.payload; s.isAuthenticated = true; })
+      .addCase(fetchUserProfile.rejected, (s, a) => { s.loading = false; s.error = a.payload; })
+
+      .addCase(refreshToken.pending, (s) => { s.loading = true; s.error = null; })
+      .addCase(refreshToken.fulfilled, (s, a) => { s.loading = false; s.accessToken = a.payload; s.isAuthenticated = true; })
+      .addCase(refreshToken.rejected, (s, a) => {
+        s.loading = false;
+        s.accessToken = null;
+        s.refreshToken = null;
+        s.user = null;
+        s.isAuthenticated = false;
+        s.error = a.payload;
         localStorage.removeItem("accessToken");
         localStorage.removeItem("refreshToken");
         localStorage.removeItem("user");
@@ -211,5 +114,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { logout, initialize, clearError } = authSlice.actions;
+export const { clearError, logout } = authSlice.actions;
 export default authSlice.reducer;

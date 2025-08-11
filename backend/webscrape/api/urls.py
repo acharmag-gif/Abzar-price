@@ -26,7 +26,7 @@ urlpatterns = [
     path("profile/", UserProfileView.as_view(), name="user_profile"),
     path("protected/", ProtectedResourceView.as_view(), name="protected_resource"),
     path('users/', ListUsersView.as_view(), name='list_users'),
-    path('users/<str:username>/role/', UpdateUserView.as_view(), name='update_user_role'),
+    path('users/<int:id>/role/', UpdateUserView.as_view(), name='update-user-role'),
     # WooCommerce and Scraping
     path("get-woocommerce-products/",woo_controller.WooCommerceSyncAPIView.as_view(),name="sync_wc_products"),
     path("scrapetorob/", torob_controller.torob_scrape_view, name="torob_scrape"),

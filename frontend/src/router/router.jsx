@@ -1,4 +1,5 @@
-import { createBrowserRouter } from "react-router-dom";
+// src/router/router.jsx
+import { createBrowserRouter, Navigate } from "react-router-dom";
 import RootLayout from "../layouts/RootLayout";
 import Dashboard from "../page/Dashboard";
 import ProductDetail from "../page/ProductDetail";
@@ -13,18 +14,12 @@ import LoginForm from "../page/Login";
 import Signup from "../page/signup";
 import ProtectedRoute from "../utils/ProtectedRoute";
 import SelectorConfigPage from "../page/SelectorConfigPage";
-import VendorPrices from "../page/VendorPrices";
+import PriceListFlow from "../page/PriceListFlow";
 
 const router = createBrowserRouter([
-  {
-    path: "/login",
-    element: <LoginForm />,
-  },
-  { path: "*", element: <NotFound /> },
-  {
-    path: "/register",
-    element: <Signup />,
-  },
+  { path: "/login", element: <LoginForm /> },
+  { path: "/register", element: <Signup /> },
+
   {
     element: <ProtectedRoute />,
     children: [
@@ -32,6 +27,7 @@ const router = createBrowserRouter([
         path: "/",
         element: <RootLayout />,
         children: [
+          { index: true, element: <Navigate to="dashboard" replace /> },
           { path: "dashboard", element: <Dashboard /> },
           { path: "products", element: <Products /> },
           { path: "products/:id", element: <ProductDetail /> },
@@ -39,13 +35,18 @@ const router = createBrowserRouter([
           { path: "settings", element: <Settings /> },
           { path: "settings/SelectorConfig", element: <SelectorConfigPage /> },
           { path: "settings/sites", element: <SitesSettings /> },
+
+          // لیست قیمت شرکت (قدیمی خودت)
           { path: "create-price-list", element: <CompanyPriceList /> },
           { path: "create-price-list/:brandId", element: <CreatePriceList /> },
-          { path: "VendorPrices", element: <VendorPrices /> },
+
+          { path: "vendor-price-list", element: <PriceListFlow /> },
         ],
       },
     ],
   },
+
+  { path: "*", element: <NotFound /> },
 ]);
 
 export default router;

@@ -1,3 +1,4 @@
+// src/components/Sidebar.jsx
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
@@ -13,10 +14,10 @@ import {
 } from "lucide-react";
 
 const navItems = [
-  { label: "داشبورد", href: "/", icon: Gauge },
-  { label: "محصولات", icon: ShoppingCart, href: "/products" },
+  { label: "داشبورد", href: "/dashboard", icon: Gauge },
+  { label: "محصولات", href: "/products", icon: ShoppingCart },
   { label: "لیست شرکت", href: "/create-price-list", icon: Building2 },
-  { label: "لیست همکار", href: "/VendorPrices", icon: User2Icon },
+  { label: "لیست همکار", href: "/vendor-price-list", icon: User2Icon },
   { label: "کاربران", href: "/users", icon: Users },
   {
     label: "تنظیمات",
@@ -38,10 +39,15 @@ export default function Sidebar() {
   const location = useLocation();
 
   const toggleExpand = (label) => {
-    setExpanded((prev) => ({
-      ...prev,
-      [label]: !prev[label],
-    }));
+    setExpanded((prev) => ({ ...prev, [label]: !prev[label] }));
+  };
+
+  // کمک‌تابع برای active بودن (شروع مسیر هم قبول شود)
+  const isPathActive = (href) => {
+    if (!href) return false;
+    return (
+      location.pathname === href || location.pathname.startsWith(href + "/")
+    );
   };
 
   return (
@@ -66,10 +72,10 @@ export default function Sidebar() {
         </li>
 
         {navItems.map(({ label, href, icon: Icon, children }) => {
-          const isChildActive = children?.some(
-            (child) => location.pathname === child.href
+          const isChildActive = children?.some((child) =>
+            isPathActive(child.href)
           );
-          const isActive = location.pathname === href || isChildActive;
+          const isActive = isPathActive(href) || isChildActive;
           const isExpanded = expanded[label];
 
           return (
@@ -117,8 +123,12 @@ export default function Sidebar() {
               {children && isExpanded && open && (
                 <ul>
                   {children.map(
-                    ({ label: childLabel, href: childHref, icon: ChildIcon }) => {
-                      const isChildCurrent = location.pathname === childHref;
+                    ({
+                      label: childLabel,
+                      href: childHref,
+                      icon: ChildIcon,
+                    }) => {
+                      const isChildCurrent = isPathActive(childHref);
                       return (
                         <li key={childLabel}>
                           <Link

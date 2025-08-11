@@ -1,15 +1,22 @@
-import os
+import environ
 from pathlib import Path
 from datetime import timedelta
 from corsheaders.defaults import default_headers
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = "django-insecure-vuac16&gcj91t_@+!@#&sa+w_c&y5xwnu@q^@3-m55^9+dt(xp"
+# بارگذاری فایل .env
+env = environ.Env(DEBUG=(bool, False))
+env.read_env(BASE_DIR / ".env")
 
-DEBUG = True
+SECRET_KEY = env(
+    "SECRET_KEY",
+    default="django-insecure-vuac16&gcj91t_@+!@#&sa+w_c&y5xwnu@q^@3-m55^9+dt(xp",
+)
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "*"]
+DEBUG = env.bool("DEBUG", default=True)
+
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "*"])
 
 # Application definition
 INSTALLED_APPS = [
@@ -24,6 +31,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "webscrape",
     "vendor_prices",
+    "django_celery_results",  # اضافه شده
 ]
 
 MIDDLEWARE = [
@@ -60,11 +68,11 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": "fainal_db",
-        "USER": "fainal_user",
-        "PASSWORD": "secretpassword",
-        "HOST": "db",
-        "PORT": "5432",
+        "NAME": env("DATABASE_NAME", default="fainal_db"),
+        "USER": env("DATABASE_USER", default="fainal_user"),
+        "PASSWORD": env("DATABASE_PASSWORD", default="secretpassword"),
+        "HOST": env("DATABASE_HOST", default="db"),
+        "PORT": env("DATABASE_PORT", default="5432"),
     }
 }
 
@@ -87,7 +95,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_USER_MODEL = "webscrape.CustomUser"
 
-# 🔐 JWT Authentication
+# JWT Authentication
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
@@ -103,17 +111,25 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
-# 🌐 CORS تنظیمات
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-]
+# CORS تنظیمات
+CORS_ALLOWED_ORIGINS = env.list(
+    "CORS_ALLOWED_ORIGINS", default=["http://localhost:5173"]
+)
 CORS_ALLOW_CREDENTIALS = True
 
-# ⚠️ CSRF تنظیمات
-CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:5173",
-]
+# CSRF تنظیمات
+CSRF_TRUSTED_ORIGINS = env.list(
+    "CSRF_TRUSTED_ORIGINS", default=["http://localhost:5173"]
+)
 
-CORS_ALLOW_HEADERS = list(default_headers) + [
-    "cache-control",
-]
+CORS_ALLOW_HEADERS = list(default_headers) + ["cache-control"]
+
+# Redis و Celery
+REDIS_HOST = env("REDIS_HOST", default="localhost")
+REDIS_PORT = env("REDIS_PORT", default="6379")
+
+CELERY_BROKER_URL = f"redis://{REDIS_HOST}:{REDIS_PORT}/0"
+CELERY_RESULT_BACKEND = f"redis://{REDIS_HOST}:{REDIS_PORT}/0"
+
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
