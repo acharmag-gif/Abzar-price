@@ -1,16 +1,40 @@
-// src/redux/authSlice.js
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import axios from "../utils/axiosInstance";
+import api from "../utils/axiosInstance";
+import axios from "axios";
+
+const ACCESS_KEY = "accessToken";
+const REFRESH_KEY = "refreshToken";
+const USER_KEY = "user";
+const BASE_URL = (import.meta?.env?.VITE_API_BASE) || "http://localhost:8000/api";
+
+const initialUser = (() => {
+  try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); }
+  catch { return null; }
+})();
+
+const initialState = {
+  user: initialUser,
+  accessToken: localStorage.getItem(ACCESS_KEY) || null,
+  refreshToken: localStorage.getItem(REFRESH_KEY) || null,
+  loading: false,
+  error: null,
+  isAuthenticated: !!localStorage.getItem(ACCESS_KEY),
+  initialized: true,
+};
 
 export const loginUser = createAsyncThunk(
   "auth/loginUser",
   async ({ username, password }, { rejectWithValue }) => {
     try {
-      const { data } = await axios.post("/login/", { username, password });
-      if (!data.access || !data.refresh) throw new Error("توکن دریافت نشد");
-      localStorage.setItem("accessToken", data.access);
-      localStorage.setItem("refreshToken", data.refresh);
-      localStorage.setItem("user", JSON.stringify(data.user || null));
+      const id = (username || "").trim();
+      const body = id.includes("@") ? { email: id, password } : { username: id, password };
+      const { data } = await api.post("/login/", body);
+      if (!data.access || !data.refresh) throw new Error("token-missing");
+
+      localStorage.setItem(ACCESS_KEY, data.access);
+      localStorage.setItem(REFRESH_KEY, data.refresh);
+      localStorage.setItem(USER_KEY, JSON.stringify(data.user || null));
+
       return { access: data.access, refresh: data.refresh, user: data.user || null };
     } catch (e) {
       return rejectWithValue(e?.response?.data?.detail || "ورود ناموفق");
@@ -22,52 +46,40 @@ export const fetchUserProfile = createAsyncThunk(
   "auth/fetchUserProfile",
   async (_, { rejectWithValue }) => {
     try {
-      const { data } = await axios.get("/profile/");
-      localStorage.setItem("user", JSON.stringify(data));
+      const { data } = await api.get("/profile/");
+      localStorage.setItem(USER_KEY, JSON.stringify(data));
       return data;
     } catch {
-      return rejectWithValue("خطا در دریافت پروفایل");
+      return rejectWithValue("خطا در دريافت پروفايل");
     }
   }
 );
 
+// اگر جايی لازم شد دستی رفرش بزنی، از axios خام استفاده کن تا اينترسپتور وارد لوپ نشود
 export const refreshToken = createAsyncThunk(
   "auth/refreshToken",
   async (_, { rejectWithValue }) => {
     try {
-      const refresh = localStorage.getItem("refreshToken");
-      if (!refresh) throw new Error("رفرش موجود نیست");
-      const { data } = await axios.post("/token/refresh/", { refresh });
-      if (!data.access) throw new Error("access جدید نیامد");
-      localStorage.setItem("accessToken", data.access);
+      const refresh = localStorage.getItem(REFRESH_KEY);
+      if (!refresh) throw new Error("no-refresh");
+      const { data } = await axios.post(`${BASE_URL}/token/refresh/`, { refresh }, {
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!data.access) throw new Error("no-access");
+      localStorage.setItem(ACCESS_KEY, data.access);
       return data.access;
     } catch {
+      localStorage.removeItem(ACCESS_KEY);
+      localStorage.removeItem(REFRESH_KEY);
+      localStorage.removeItem(USER_KEY);
       return rejectWithValue("تمدید ناموفق");
     }
   }
 );
 
-// اگر OTP نداری فعلا غیر فعال باشه
-export const sendOtp = createAsyncThunk("auth/sendOtp", async () => {
-  return Promise.reject("OTP فعال نیست");
-});
-export const verifyOtp = createAsyncThunk("auth/verifyOtp", async () => {
-  return Promise.reject("OTP فعال نیست");
-});
-
-const initialUser = localStorage.getItem("user") ? JSON.parse(localStorage.getItem("user")) : null;
-
 const authSlice = createSlice({
   name: "auth",
-  initialState: {
-    user: initialUser,
-    accessToken: localStorage.getItem("accessToken") || null,
-    refreshToken: localStorage.getItem("refreshToken") || null,
-    loading: false,
-    error: null,
-    isAuthenticated: !!localStorage.getItem("accessToken"),
-    initialized: true,
-  },
+  initialState,
   reducers: {
     logout(state) {
       state.user = null;
@@ -76,9 +88,9 @@ const authSlice = createSlice({
       state.isAuthenticated = false;
       state.loading = false;
       state.error = null;
-      localStorage.removeItem("accessToken");
-      localStorage.removeItem("refreshToken");
-      localStorage.removeItem("user");
+      localStorage.removeItem(ACCESS_KEY);
+      localStorage.removeItem(REFRESH_KEY);
+      localStorage.removeItem(USER_KEY);
     },
     clearError(state) { state.error = null; },
   },
@@ -98,18 +110,13 @@ const authSlice = createSlice({
       .addCase(fetchUserProfile.fulfilled, (s, a) => { s.loading = false; s.user = a.payload; s.isAuthenticated = true; })
       .addCase(fetchUserProfile.rejected, (s, a) => { s.loading = false; s.error = a.payload; })
 
-      .addCase(refreshToken.pending, (s) => { s.loading = true; s.error = null; })
-      .addCase(refreshToken.fulfilled, (s, a) => { s.loading = false; s.accessToken = a.payload; s.isAuthenticated = true; })
+      .addCase(refreshToken.fulfilled, (s, a) => { s.accessToken = a.payload; s.isAuthenticated = true; })
       .addCase(refreshToken.rejected, (s, a) => {
-        s.loading = false;
         s.accessToken = null;
         s.refreshToken = null;
         s.user = null;
         s.isAuthenticated = false;
         s.error = a.payload;
-        localStorage.removeItem("accessToken");
-        localStorage.removeItem("refreshToken");
-        localStorage.removeItem("user");
       });
   },
 });

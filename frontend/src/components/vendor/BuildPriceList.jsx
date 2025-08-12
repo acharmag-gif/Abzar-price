@@ -1,364 +1,265 @@
-// src/components/vendor/BuildPriceList.jsx
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "../../utils/axiosInstance";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import DatePicker from "react-multi-date-picker";
+import TimePicker from "react-multi-date-picker/plugins/time_picker";
+import persian from "react-date-object/calendars/persian";
+import persian_fa from "react-date-object/locales/persian_fa";
+import { toast } from "react-hot-toast";
+import { Calendar, Search } from "lucide-react";
+import { motion } from "framer-motion";
 
-const parseNum = (v) => {
-  const n = parseFloat(v);
-  return Number.isFinite(n) ? n : 0;
-};
+const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+const btnHover = { whileHover: { y: -1, scale: 1.02 }, whileTap: { scale: 0.98 } };
+const rowVariants = { hidden: { opacity: 0, y: 6 }, show: (i) => ({ opacity: 1, y: 0, transition: { delay: i * 0.015 } }) };
 
-export default function BuildPriceList({ vendorId, isAdmin, onBack }) {
+function clearAllPricelistEdits() {
+  try {
+    // حذف همه کلیدهای مرتبط با ویرایش‌های لیست قیمت
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("pricelist_edits_")) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {}
+}
+
+export default function BuildPriceList({ vendorId, isAdmin, pricelist, onBack, onSaved }) {
+  const qc = useQueryClient();
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [title, setTitle] = useState("");
+  const [expireJalali, setExpireJalali] = useState(null);
+  const [searchText, setSearchText] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
-  const expiresAtRef = useRef(null);
+  const filteredProducts = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter((p) =>
+      [p.name || "", p.brand || "", String(p.id || ""), p.category || ""].join(" ").toLowerCase().includes(q)
+    );
+  }, [products, searchText]);
 
-  // کلید localStorage بر اساس vendor
+  const totalPages = useMemo(() => Math.max(1, Math.ceil((filteredProducts.length || 0) / pageSize)), [filteredProducts.length, pageSize]);
+  const pageItems = useMemo(() => filteredProducts.slice((page - 1) * pageSize, (page - 1) * pageSize + pageSize), [filteredProducts, page, pageSize]);
+
+  useEffect(() => { setPage(1); }, [searchText, vendorId, isAdmin]);
+  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
+
   const LS_KEY = useMemo(() => {
-    const tag =
-      isAdmin && vendorId !== "self" && Number.isFinite(Number(vendorId))
-        ? `vendor_${Number(vendorId)}`
-        : "self";
-    return `pricelist_edits_${tag}`;
-  }, [vendorId, isAdmin]);
+    const tag = isAdmin && vendorId !== "self" && Number.isFinite(Number(vendorId)) ? `vendor_${Number(vendorId)}` : "self";
+    const suffix = pricelist?.id ? `_pl_${pricelist.id}` : `_pl_new`;
+    return `pricelist_edits_${tag}${suffix}`;
+  }, [vendorId, isAdmin, pricelist?.id]);
 
   const [edits, setEdits] = useState(() => {
-    try {
-      const raw = localStorage.getItem(LS_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
+    try { const raw = localStorage.getItem(LS_KEY); if (raw) return JSON.parse(raw); } catch {}
+    const seed = {};
+    if (pricelist?.items?.length) {
+      for (const it of pricelist.items) {
+        const rpId = it.reference_product?.id;
+        if (rpId) seed[rpId] = { price: it.price ?? "", discount: it.discount_percent ?? "" };
+      }
     }
+    return seed;
   });
 
-  useEffect(() => {
-    localStorage.setItem(LS_KEY, JSON.stringify(edits));
-  }, [edits, LS_KEY]);
+  useEffect(() => { localStorage.setItem(LS_KEY, JSON.stringify(edits)); }, [edits, LS_KEY]);
 
-  // بارگیری محصولات انتخاب‌شده برای این vendor
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       try {
-        if (isAdmin && (vendorId === null || vendorId === undefined)) {
+        if (isAdmin && !Number.isFinite(Number(vendorId)) && vendorId !== "self") {
           setProducts([]);
           return;
         }
-        const vQuery =
-          vendorId === "self"
-            ? ""
-            : isAdmin && Number.isFinite(Number(vendorId))
-            ? `?vendor_id=${Number(vendorId)}`
-            : "";
-        const { data } = await axios.get(`/vendor-selected-products/${vQuery}`);
-        if (cancelled) return;
-        const refs = (Array.isArray(data) ? data : [])
-          .map((r) => r.reference_product)
-          .filter(Boolean);
-        setProducts(refs);
+        const params = new URLSearchParams();
+        if (isAdmin && Number.isFinite(Number(vendorId)) && vendorId !== "self") {
+          params.set("vendor_id", String(Number(vendorId)));
+        }
+        const url = params.toString() ? `/vendor-selected-products/?${params.toString()}` : `/vendor-selected-products/`;
 
-        // اگر چیزی انتخاب نشده بود، برگرد مرحله قبل
+        const { data } = await axios.get(url);
+        if (cancelled) return;
+        const refs = (Array.isArray(data) ? data : []).map((r) => r.reference_product).filter(Boolean);
+        setProducts(refs);
         if (refs.length === 0 && onBack) onBack();
-      } catch (e) {
-        console.error(e);
+      } catch {
         setProducts([]);
+        toast.error("دریافت محصولات انتخاب شده ناموفق بود");
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [vendorId, isAdmin, onBack]);
 
-  // هرس edits وقتی لیست عوض شد
   useEffect(() => {
     const ids = new Set((products || []).map((p) => Number(p.id)));
     setEdits((prev) => {
       const next = {};
-      for (const [id, val] of Object.entries(prev)) {
-        if (ids.has(Number(id))) next[id] = val;
-      }
+      for (const [id, val] of Object.entries(prev)) if (ids.has(Number(id))) next[id] = val;
       localStorage.setItem(LS_KEY, JSON.stringify(next));
       return next;
     });
   }, [products, LS_KEY]);
 
-  const setField = useCallback((productId, field, value) => {
-    setEdits((prev) => ({
-      ...prev,
-      [productId]: {
-        ...prev[productId],
-        [field]: value,
-      },
-    }));
+  const setField = useCallback((id, field, value) => {
+    setEdits((prev) => ({ ...prev, [id]: { ...prev[id], [field]: value } }));
   }, []);
 
-  const filtered = products; // اگر خواستی فیلتر اضافه کن
-  const PAGE_SIZE = 10;
-  const [page, setPage] = useState(1);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  useEffect(() => {
-    if (page > totalPages) setPage(1);
-  }, [totalPages, page]);
-  const pageSlice = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
-    return filtered.slice(start, start + PAGE_SIZE);
-  }, [filtered, page]);
+  const mutation = useMutation({
+    mutationFn: async (payload) => {
+      if (pricelist?.id) return axios.put(`/pricelistsvendor/${pricelist.id}/`, payload);
+      return axios.post("/pricelistsvendor/", payload);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries();
+      toast.success(pricelist?.id ? "لیست ویرایش شد" : "لیست ساخته شد");
+      onSaved && onSaved();               // PriceListFlow بعدش میره view
+      setExpireJalali(null);
+      setEdits({});
+      // پاکسازی کامل localStorage مرتبط
+      try { localStorage.removeItem(LS_KEY); } catch {}
+      clearAllPricelistEdits();
+    },
+    onError: (e) => {
+      const msg = typeof e?.response?.data === "object" ? JSON.stringify(e.response.data) : e?.response?.data || e.message;
+      toast.error(msg || "ثبت ناموفق بود");
+    },
+  });
 
-  const handleSubmit = useCallback(async () => {
+  const handleSubmit = useCallback(() => {
     const allowed = new Set((products || []).map((p) => Number(p.id)));
     const items = Object.entries(edits)
       .filter(([id]) => allowed.has(Number(id)))
-      .map(([id, v]) => ({
-        reference_product_id: Number(id),
-        price: parseNum(v?.price),
-        discount_percent: parseNum(v?.discount),
-      }))
+      .map(([id, v]) => ({ reference_product_id: Number(id), price: num(v?.price), discount_percent: num(v?.discount) }))
       .filter((it) => it.price > 0);
 
-    if (!items.length) {
-      alert("حداقل برای یک محصول قیمت معتبر وارد کن");
-      return;
-    }
+    if (!items.length) { toast("برای حداقل یک محصول قیمت وارد کن", { icon: "ℹ️" }); return; }
+    if (!expireJalali) { toast("تاریخ انقضا را انتخاب کن", { icon: "🗓️" }); return; }
 
-    const expires_at = (() => {
-      const raw = expiresAtRef.current?.value?.trim();
-      return raw && raw.length > 0
-        ? raw
-        : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    })();
+    const js = expireJalali.toDate();
+    const isoUtc = new Date(Date.UTC(js.getFullYear(), js.getMonth(), js.getDate(), js.getHours(), js.getMinutes(), 0)).toISOString();
 
     const payload = {
-      title,
-      expires_at,
+      expires_at: isoUtc,
       items,
-      ...(isAdmin &&
-      vendorId !== "self" &&
-      Number.isFinite(Number(vendorId))
-        ? { vendor_id: Number(vendorId) }
-        : {}),
+      ...(isAdmin && vendorId !== "self" && Number.isFinite(Number(vendorId)) ? { vendor_id: Number(vendorId) } : {}),
     };
-
-    try {
-      // مسیر هماهنگ با بک‌اند
-      await axios.post("/pricelistsvendor/", payload);
-      alert("لیست قیمت ثبت شد");
-      setTitle("");
-      if (expiresAtRef.current) expiresAtRef.current.value = "";
-      setEdits({});
-      localStorage.removeItem(LS_KEY);
-    } catch (e) {
-      const msg =
-        typeof e?.response?.data === "object"
-          ? JSON.stringify(e.response.data)
-          : e?.response?.data || e.message;
-      alert(msg || "ثبت لیست ناموفق بود");
-    }
-  }, [products, edits, title, isAdmin, vendorId, LS_KEY]);
-
-  const resetAll = useCallback(() => {
-    setEdits({});
-    localStorage.removeItem(LS_KEY);
-  }, [LS_KEY]);
+    mutation.mutate(payload);
+  }, [products, edits, expireJalali, isAdmin, vendorId, mutation]);
 
   return (
-    <section className="space-y-5">
-      <div className="rounded-2xl border bg-gradient-to-tr from-white to-base-100 p-4 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="flex-1">
-            <h2 className="text-lg font-bold">
-              ساخت لیست قیمت{" "}
-              {isAdmin && vendorId !== "self" ? (
-                <span className="opacity-70 text-sm">(vendor #{vendorId})</span>
-              ) : null}
-            </h2>
-            <p className="text-sm opacity-70">
-              قیمت‌گذاری فقط روی محصولاتی که انتخاب شده‌اند
-            </p>
+    <motion.section initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="space-y-5">
+      {/* کنترل‌ها: جستجو + تاریخ + اندازه صفحه */}
+      <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 opacity-60" />
+            <input className="input input-bordered input-primary input-sm pl-9 w-64" placeholder="جستجو محصول" value={searchText} onChange={(e) => setSearchText(e.target.value)} />
           </div>
-          <button className="btn btn-ghost btn-sm" onClick={onBack}>
-            ویرایش محصولات
-          </button>
+
+          <select className="select select-bordered select-primary select-sm" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} title="تعداد آیتم در هر صفحه">
+            <option value={10}>10/صفحه</option>
+            <option value={20}>20/صفحه</option>
+            <option value={50}>50/صفحه</option>
+          </select>
         </div>
+
+        <DatePicker
+          value={expireJalali}
+          onChange={(date) => setExpireJalali(date)}
+          calendar={persian}
+          locale={persian_fa}
+          format="YYYY/MM/DD HH:mm"
+          calendarPosition="bottom-right"
+          plugins={[<TimePicker key="tp" position="bottom" hideSeconds />]}
+          editable={false}
+          portal
+          render={(value, openCalendar) => (
+            <button className="btn btn-outline btn-primary btn-sm w-64 flex justify-between" onClick={openCalendar} type="button" title="انتخاب تاریخ انقضا">
+              {expireJalali ? expireJalali.format("YYYY/MM/DD HH:mm") : "تاریخ انقضا"}
+              <Calendar className="h-4 w-4" />
+            </button>
+          )}
+        />
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <div className="card bg-white border shadow-sm">
-          <div className="card-body">
-            <label className="label">
-              <span className="label-text">عنوان</span>
-            </label>
-            <input
-              className="input input-bordered w-full"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="مثلا لیست شهریور"
-            />
-          </div>
-        </div>
-        <div className="card bg-white border shadow-sm">
-          <div className="card-body">
-            <label className="label">
-              <span className="label-text">تاریخ انقضا (ISO)</span>
-            </label>
-            <input
-              ref={expiresAtRef}
-              className="input input-bordered w-full"
-              placeholder="2025-12-31T23:59:59Z"
-            />
-          </div>
-        </div>
-        <div className="card bg-white border shadow-sm">
-          <div className="card-body">
-            <label className="label">
-              <span className="label-text">راهنما</span>
-            </label>
-            <div className="text-sm opacity-70">
-              قیمت را وارد کن، درصد تخفیف اختیاری است. قیمت نهایی خودکار
-              محاسبه می‌شود.
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-2xl bg-white shadow-lg border overflow-hidden">
+      <div className="rounded-xl bg-white shadow-md border overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center">در حال بارگذاری...</div>
-        ) : products.length === 0 ? (
-          <div className="p-10 text-center opacity-70">
-            محصولی برای قیمت‌گذاری پیدا نشد
-          </div>
+          <div className="p-10 text-center animate-pulse">در حال بارگذاری...</div>
+        ) : filteredProducts.length === 0 ? (
+          <div className="p-10 text-center opacity-70">محصولی برای قیمت گذاری نیست</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="table table-zebra">
-              <thead className="sticky top-0 bg-white/95 backdrop-blur z-10">
-                <tr className="text-sm">
-                  <th className="w-[72px]">عکس</th>
-                  <th className="w-[90px] text-right">ID</th>
-                  <th className="w-[160px] text-right">SKU</th>
-                  <th>نام محصول</th>
-                  <th className="w-[160px] text-right">قیمت</th>
-                  <th className="w-[130px] text-right">تخفیف ٪</th>
-                  <th className="w-[120px] text-right">نهایی</th>
-                  <th className="w-[60px]"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageSlice.map((p) => {
-                  const price = parseNum(edits[p.id]?.price);
-                  const disc = Math.min(
-                    100,
-                    Math.max(0, parseNum(edits[p.id]?.discount))
-                  );
-                  const final =
-                    price > 0 ? Math.max(0, price - (disc / 100) * price) : 0;
-                  return (
-                    <tr key={p.id} className="align-middle hover">
-                      <td>
-                        {p.image_url ? (
-                          <img
-                            src={p.image_url}
-                            alt={p.name}
-                            className="w-12 h-12 rounded-xl object-cover"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 bg-base-200 rounded-xl" />
-                        )}
-                      </td>
-                      <td className="text-right">{p.id}</td>
-                      <td className="text-right select-all">{p.sku || "—"}</td>
-                      <td>
-                        <div className="flex flex-col">
-                          <span className="font-medium">
-                            {p.name || "بدون عنوان"}
-                          </span>
-                          <span className="text-xs opacity-60">
-                            {p.brand || p.category || ""}
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <input
-                          type="number"
-                          min="0"
-                          className="input input-bordered input-sm w-full text-right"
-                          value={edits[p.id]?.price ?? ""}
-                          onChange={(e) =>
-                            setField(p.id, "price", e.target.value)
-                          }
-                          placeholder="0"
-                        />
-                      </td>
-                      <td>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          className="input input-bordered input-sm w-full text-right"
-                          value={edits[p.id]?.discount ?? ""}
-                          onChange={(e) =>
-                            setField(p.id, "discount", e.target.value)
-                          }
-                          placeholder="0"
-                        />
-                      </td>
-                      <td className="text-right font-bold tabular-nums">
-                        {price > 0 ? final.toFixed(2) : "—"}
-                      </td>
-                      <td className="text-right">
-                        {(edits[p.id]?.price || edits[p.id]?.discount) && (
-                          <button
-                            className="btn btn-ghost btn-xs"
-                            onClick={() =>
-                              setEdits((prev) => ({ ...prev, [p.id]: {} }))
-                            }
-                          >
-                            پاک
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {products.length > 0 && (
-          <div className="flex items-center justify-center gap-2 p-3 border-t bg-base-50">
-            <button
-              className="btn btn-sm"
-              disabled={page === 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              قبلی
-            </button>
-            <div className="text-sm opacity-70">
-              صفحه {page} از {totalPages}
+          <>
+            <div className="overflow-x-auto">
+              <table className="table table-zebra">
+                <thead className="sticky top-0 bg-white/95 backdrop-blur z-20">
+                  <tr className="text-sm text-primary">
+                    <th className="w-20 text-right">ID</th>
+                    <th className="text-right">نام محصول</th>
+                    <th className="w-40 text-right">قیمت</th>
+                    <th className="w-32 text-right">تخفیف ٪</th>
+                    <th className="w-36 text-right">نهایی</th>
+                    <th className="w-16"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageItems.map((p, index) => {
+                    const price = num(edits[p.id]?.price);
+                    const disc = Math.min(100, Math.max(0, num(edits[p.id]?.discount)));
+                    const final = price > 0 ? Math.max(0, price - (disc / 100) * price) : 0;
+                    return (
+                      <motion.tr key={p.id} custom={index} variants={rowVariants} initial="hidden" animate="show" className="align-middle hover:bg-primary/5" layout>
+                        <td className="text-right">{p.id}</td>
+                        <td className="text-right">
+                          <div className="flex flex-col">
+                            <span className="font-medium">{p.name || "بدون عنوان"}</span>
+                            <span className="text-xs opacity-60">{p.brand || p.category || ""}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <input type="number" min="0" className="input input-bordered input-sm input-primary w-full text-right" value={edits[p.id]?.price ?? ""} onChange={(e) => setField(p.id, "price", e.target.value)} placeholder="0" />
+                        </td>
+                        <td>
+                          <input type="number" min="0" max="100" className="input input-bordered input-sm input-primary w-full text-right" value={edits[p.id]?.discount ?? ""} onChange={(e) => setField(p.id, "discount", e.target.value)} placeholder="0" />
+                        </td>
+                        <td className="text-right font-bold tabular-nums text-primary">{price > 0 ? final.toFixed(2) : "—"}</td>
+                        <td className="text-right">
+                          {(edits[p.id]?.price || edits[p.id]?.discount) && (
+                            <motion.button {...btnHover} className="btn btn-ghost btn-xs text-error" onClick={() => setEdits((prev) => ({ ...prev, [p.id]: {} }))}>
+                              پاک
+                            </motion.button>
+                          )}
+                        </td>
+                      </motion.tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-            <button
-              className="btn btn-sm"
-              disabled={page === totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              بعدی
-            </button>
-          </div>
+
+            <div className="flex items-center justify-center gap-3 p-3 border-t bg-base-50">
+              <button className="btn btn-sm btn-outline btn-primary" disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label="قبلی">«</button>
+              <button className="btn btn-sm btn-disabled cursor-default">{`صفحه ${page} از ${totalPages}`}</button>
+              <button className="btn btn-sm btn-outline btn-primary" disabled={page === totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} aria-label="بعدی">»</button>
+              <div className="text-xs opacity-70">{filteredProducts.length ? `${filteredProducts.length} مورد` : ""}</div>
+            </div>
+          </>
         )}
       </div>
 
-      <div className="flex gap-2">
-        <button className="btn btn-success" onClick={handleSubmit}>
-          ثبت لیست قیمت
-        </button>
-        <button className="btn btn-ghost" onClick={resetAll}>
-          پاک کردن همه
-        </button>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <motion.button {...btnHover} className={`btn btn-primary ${mutation.isPending ? "btn-disabled" : ""}`} onClick={handleSubmit}>
+          {mutation.isPending ? "در حال ذخیره..." : pricelist?.id ? "ذخیره تغییرات" : "ثبت لیست"}
+        </motion.button>
+        <motion.button {...btnHover} className="btn btn-outline" onClick={onBack}>برگشت</motion.button>
       </div>
-    </section>
+    </motion.section>
   );
 }

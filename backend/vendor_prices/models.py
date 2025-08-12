@@ -1,3 +1,4 @@
+# vendor_prices/models.py
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
@@ -24,8 +25,7 @@ class VendorSelectedProduct(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["vendor", "reference_product"],
-                name="uq_vendor_refproduct"
+                fields=["vendor", "reference_product"], name="uq_vendor_refproduct"
             )
         ]
         indexes = [
@@ -43,41 +43,21 @@ class PriceList(models.Model):
         on_delete=models.CASCADE,
         related_name="price_lists",
     )
-    title = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    expires_at = models.DateTimeField()
-    is_active = models.BooleanField(default=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
     class Meta:
         ordering = ["-created_at"]
-        indexes = [
-            models.Index(fields=["vendor", "is_active"]),
-            models.Index(fields=["expires_at"]),
+        constraints = [
+            # دقیقا یک لیست برای هر همکار
+            models.UniqueConstraint(
+                fields=["vendor"],
+                name="uq_single_pricelist_per_vendor",
+            )
         ]
-        # اگر خواستی هر vendor فقط یک لیست فعال داشته باشد، این کامنت را بردار:
-        # constraints = [
-        #     models.UniqueConstraint(
-        #         fields=["vendor"],
-        #         condition=models.Q(is_active=True),
-        #         name="uq_active_pricelist_per_vendor",
-        #     )
-        # ]
 
     def __str__(self):
-        return f"PriceList #{self.id} - {self.vendor} - active={self.is_active}"
-
-    @property
-    def expired(self):
-        return timezone.now() >= self.expires_at
-
-    def clean(self):
-        if self.expires_at and self.expires_at <= timezone.now():
-            raise ValidationError({"expires_at": "تاریخ انقضا باید در آینده باشد"})
-
-    def save(self, *args, **kwargs):
-        if self.expires_at and timezone.now() >= self.expires_at:
-            self.is_active = False
-        super().save(*args, **kwargs)
+        return f"PriceList #{self.id} - {self.vendor_id}"
 
 
 class PriceListItem(models.Model):
@@ -91,6 +71,7 @@ class PriceListItem(models.Model):
         on_delete=models.PROTECT,
         related_name="price_list_items",
     )
+
     price = models.DecimalField(
         max_digits=15,
         decimal_places=2,
@@ -105,15 +86,26 @@ class PriceListItem(models.Model):
         ],
         default=Decimal("0.00"),
     )
-    final_price = models.DecimalField(max_digits=15, decimal_places=2)
+
+    # قابل ویرایش توسط کاربر؛ اگر خالی باشد از price/discount محاسبه میشه
+    final_price = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+
+    # کنترل وضعیت و انقضا در سطح آیتم
+    is_active = models.BooleanField(default=True, db_index=True)
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["price_list", "reference_product"],
-                name="uq_item_per_list_ref"
+                fields=["price_list", "reference_product"], name="uq_item_per_list_ref"
             ),
             models.CheckConstraint(
                 check=models.Q(price__gte=Decimal("0.00")),
@@ -126,10 +118,16 @@ class PriceListItem(models.Model):
                 ),
                 name="ck_pricelistitem_discount_between_0_100",
             ),
+            models.CheckConstraint(
+                check=models.Q(final_price__isnull=True) | models.Q(final_price__gte=Decimal("0.00")),
+                name="ck_pricelistitem_final_price_nonnegative_or_null",
+            ),
         ]
         indexes = [
             models.Index(fields=["price_list"]),
             models.Index(fields=["reference_product"]),
+            models.Index(fields=["is_active"]),
+            models.Index(fields=["expires_at"]),
         ]
 
     def __str__(self):
@@ -148,7 +146,6 @@ class PriceListItem(models.Model):
         # vendor فقط روی محصولات انتخاب شده خودش اجازه آیتم دارد
         if self.price_list_id and self.reference_product_id:
             vendor_id = self.price_list.vendor_id
-            # بدون ایمپورت مجدد، مستقیم از مدل بالا استفاده کن
             exists = VendorSelectedProduct.objects.filter(
                 vendor_id=vendor_id, reference_product_id=self.reference_product_id
             ).exists()
@@ -158,6 +155,13 @@ class PriceListItem(models.Model):
                 )
 
     def save(self, *args, **kwargs):
+        # اگر final_price داده نشده بود، محاسبه کن
+        if self.final_price is None:
+            self.final_price = self.calculate_final()
+
+        # اگر تاریخ انقضا گذشته باشد، آیتم را غیرفعال کن
+        if self.expires_at and timezone.now() >= self.expires_at:
+            self.is_active = False
+
         self.full_clean()
-        self.final_price = self.calculate_final()
         super().save(*args, **kwargs)

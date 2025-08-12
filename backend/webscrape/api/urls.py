@@ -10,7 +10,7 @@ from webscrape.controllers.company_price_controller import add_company_price_vie
 from webscrape.controllers.brand_controller import get_brands
 from webscrape.controllers.site_controller import SiteListCreateAPIView,SiteRetrieveUpdateDestroyAPIView
 from webscrape.controllers.product_reference_controller import get_reference_products_controller
-from ..controllers.accounts_controller import SignupView,CustomTokenObtainPairView,UserProfileView,ProtectedResourceView,ListUsersView,CreateAdminUserView
+from ..controllers.accounts_controller import     SignupView, CreateAdminUserView, CustomTokenObtainPairView,SafeTokenRefreshView, UserProfileView, ProtectedResourceView, ListUsersView
 from ..controllers.product_controller import get_filtered_products_controller
 from ..controllers.sku_controller import get_reference_by_sku
 from ..controllers.UpdateUserRole_controller import UpdateUserView

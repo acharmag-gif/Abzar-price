@@ -1,45 +1,90 @@
-// src/utils/axiosInstance.js
 import axios from "axios";
 
-const axiosInstance = axios.create({
-  baseURL: "http://localhost:8000/api",
+const BASE_URL = (import.meta?.env?.VITE_API_BASE) || "http://localhost:8000/api";
+const ACCESS_KEY = "accessToken";
+const REFRESH_KEY = "refreshToken";
+
+// کلاینت اصلی با اینترسپتور
+const api = axios.create({
+  baseURL: BASE_URL,
   headers: { "Content-Type": "application/json" },
 });
 
-axiosInstance.interceptors.request.use(
-  (config) => {
-    const accessToken = localStorage.getItem("accessToken");
-    if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
+function getAccess() { return localStorage.getItem(ACCESS_KEY) || ""; }
+function getRefresh() { return localStorage.getItem(REFRESH_KEY) || ""; }
+function setAccess(t) { if (t) localStorage.setItem(ACCESS_KEY, t); }
+function clearAll() {
+  localStorage.removeItem(ACCESS_KEY);
+  localStorage.removeItem(REFRESH_KEY);
+  localStorage.removeItem("user");
+}
 
-axiosInstance.interceptors.response.use(
-  (res) => res,
+api.interceptors.request.use((config) => {
+  const t = getAccess();
+  if (t) config.headers.Authorization = `Bearer ${t}`;
+  return config;
+});
+
+// صف برای زمان رفرش
+let isRefreshing = false;
+let waiters = [];
+const subscribe = (cb) => waiters.push(cb);
+const publish = (token) => { waiters.forEach(cb => cb(token)); waiters = []; };
+
+// کلاینت خام بدون اینترسپتور برای رفرش
+const raw = axios.create({
+  baseURL: BASE_URL,
+  headers: { "Content-Type": "application/json" },
+});
+
+api.interceptors.response.use(
+  (r) => r,
   async (error) => {
-    const originalRequest = error.config;
+    const original = error.config || {};
+    const status = error?.response?.status;
+    const path = (original?.url || "");
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
+    // روی خود login یا refresh لوپ نزن
+    const isAuthPath = path.includes("/token/refresh/") || path.includes("/login/");
+
+    if (status === 401 && !original._retry && !isAuthPath) {
+      original._retry = true;
+
+      // اگر الان در حال رفرشیم، درخواست‌ها را در صف نگه دار
+      if (isRefreshing) {
+        return new Promise((resolve) => {
+          subscribe((token) => {
+            if (token) original.headers.Authorization = `Bearer ${token}`;
+            resolve(api(original));
+          });
+        });
+      }
+
+      isRefreshing = true;
       try {
-        const refreshToken = localStorage.getItem("refreshToken");
-        if (refreshToken) {
-          const resp = await axiosInstance.post("/token/refresh/", { refresh: refreshToken });
-          const newAccessToken = resp.data.access;
-          localStorage.setItem("accessToken", newAccessToken);
-          axiosInstance.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
-          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-          return axiosInstance(originalRequest);
-        }
+        const refresh = getRefresh();
+        if (!refresh) throw new Error("no-refresh");
+        const { data } = await raw.post("/token/refresh/", { refresh });
+        const newAccess = data?.access;
+        if (!newAccess) throw new Error("no-access");
+
+        setAccess(newAccess);
+        isRefreshing = false;
+        publish(newAccess);
+
+        original.headers.Authorization = `Bearer ${newAccess}`;
+        return api(original);
       } catch (e) {
-        localStorage.clear();
-        window.location.href = "/login";
+        isRefreshing = false;
+        publish(null);
+        clearAll();
+        if (typeof window !== "undefined") window.location.href = "/login";
         return Promise.reject(e);
       }
     }
+
     return Promise.reject(error);
   }
 );
 
-export default axiosInstance;
+export default api;
