@@ -1,5 +1,6 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.db import transaction
+from django.utils.timezone import now
 from ..models import Product, ProductPriceHistory
 from ..serializers.product_serializers import ProductUpdateSerializer, ProductSerializer
 from ..utils.woocommerce import update_woo_product
@@ -7,100 +8,162 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-def update_and_sync_product(data):
-    """
-    به‌روزرسانی محصول در دیتابیس لوکال و همگام‌سازی با ووکامرس.
-    """
-    # تبدیل regular_price به عدد صحیح در صورت وجود
-    if "regular_price" in data and data["regular_price"] is not None:
-        data["regular_price"] = Decimal(str(data["regular_price"])).quantize(Decimal('1'))
 
-    # اعتبارسنجی داده‌ها با سریالایزر
-    serializer = ProductUpdateSerializer(data=data, partial=True)
+def _to_int_decimal(val):
+    if val is None or val == "":
+        return None
+    try:
+        d = Decimal(str(val))
+    except (InvalidOperation, ValueError):
+        return None
+    return d.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
+def _clamp_discount(dp):
+    try:
+        dpd = Decimal(str(dp))
+    except (InvalidOperation, ValueError, TypeError):
+        return Decimal("0")
+    if dpd < 0:
+        return Decimal("0")
+    if dpd > 100:
+        return Decimal("100")
+    return dpd
+
+
+def _calc_sale_from_discount(regular_price: Decimal, discount_percent: Decimal):
+    if not regular_price or regular_price <= 0 or discount_percent is None:
+        return None
+    rate = (Decimal("100") - discount_percent) / Decimal("100")
+    sale = (regular_price * rate).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    if sale < 0:
+        sale = Decimal("0")
+    if sale >= regular_price:
+        return None
+    return sale
+
+
+def _apply_business_rules(product: Product, data: dict):
+    # نرمال‌سازی عددی
+    for key in ("regular_price", "sale_price"):
+        if key in data:
+            data[key] = _to_int_decimal(data[key])
+
+    use_company_price = bool(data.get("use_company_price", product.use_company_price))
+    discount_percent_in = data.get("discount_percent", product.discount_percent)
+    discount_percent = _clamp_discount(discount_percent_in) if discount_percent_in is not None else None
+
+    if use_company_price:
+        latest_cp = product.company_prices.order_by("-created_at").first()
+        if latest_cp:
+            data["regular_price"] = _to_int_decimal(latest_cp.price)
+
+    reg = data.get("regular_price") if "regular_price" in data else product.regular_price
+    if discount_percent is not None and reg:
+        data["sale_price"] = _calc_sale_from_discount(reg, discount_percent)
+        data["discount_percent"] = discount_percent
+    else:
+        if "sale_price" in data and data["sale_price"] is not None and reg:
+            if data["sale_price"] >= reg:
+                data["sale_price"] = None
+                data["discount_percent"] = Decimal("0")
+
+    if "stock_status" in data:
+        ss = data["stock_status"]
+        if ss == "outofstock":
+            data["stock_quantity"] = 0
+        elif ss == "instock" and "stock_quantity" not in data:
+            data["stock_quantity"] = product.stock_quantity or 1
+
+    # در مسیر بر اساس id اینها لازم نیست
+    data.pop("site_id", None)
+    data.pop("woo_id", None)
+    return data
+
+
+def _persist_and_sync(product: Product, data: dict):
+    serializer = ProductUpdateSerializer(instance=product, data=data, partial=True)
     if not serializer.is_valid():
         logger.error(f"خطای اعتبارسنجی: {serializer.errors}")
         return {"success": False, "errors": serializer.errors}
 
-    validated_data = serializer.validated_data
-    woo_id = validated_data.get("woo_id")
-    site_id = validated_data.get("site_id")
+    new_regular = serializer.validated_data.get("regular_price", product.regular_price)
 
-    if not woo_id or not site_id:
-        return {"success": False, "error": "فیلدهای site_id و woo_id الزامی هستند."}
-
-    # دریافت محصول و سایت
-    try:
-        product = Product.objects.select_related('site').get(site_id=site_id, woo_id=woo_id)
-        site = product.site
-    except Product.DoesNotExist:
-        logger.warning(f"محصول یافت نشد: site_id={site_id}, woo_id={woo_id}")
-        return {"success": False, "error": "محصول مورد نظر یافت نشد."}
-
-    # بررسی فعال بودن سایت
-    if not site.is_active:
-        logger.warning(f"سایت {site_id} غیرفعال است، همگام‌سازی با ووکامرس انجام نشد.")
-        return {"success": False, "error": "سایت غیرفعال است."}
-
-    # ثبت تاریخچه قیمت در صورت تغییر
-    new_price = validated_data.get("regular_price", product.regular_price)
-    if new_price != product.regular_price:
-        ProductPriceHistory.objects.create(
-            product=product,
-            price=Decimal(str(new_price))
-        )
-
-    # به‌روزرسانی محصول با سریالایزر
     try:
         with transaction.atomic():
-            serializer = ProductUpdateSerializer(instance=product, data=data, partial=True)
-            if serializer.is_valid():
-                updated_product = serializer.save()  # این متد calculate_prices و save مدل Product رو فراخوانی می‌کنه
-            else:
-                logger.error(f"خطای اعتبارسنجی در به‌روزرسانی: {serializer.errors}")
-                return {"success": False, "errors": serializer.errors}
+            if new_regular is not None and new_regular != product.regular_price:
+                ProductPriceHistory.objects.create(
+                    product=product, price=new_regular, recorded_at=now()
+                )
+            updated_product = serializer.save()
     except Exception as e:
-        logger.error(f"خطا در به‌روزرسانی محصول در دیتابیس: site={site_id}, woo={woo_id}, error={e}")
-        return {"success": False, "error": f"خطا در به‌روزرسانی محصول: {str(e)}"}
+        logger.exception("خطا در ذخیره محصول")
+        return {"success": False, "error": f"خطا در ذخیره محصول: {str(e)}"}
 
-    # آماده‌سازی داده برای ووکامرس
     woo_data = {
-        "name": product.name,
-        "regular_price": str(product.regular_price),
-        "sale_price": str(product.sale_price) if product.sale_price is not None else "",
-        "stock_status": product.stock_status,
-        "stock_quantity": product.stock_quantity,
-        "status": product.status,
+        "name": updated_product.name,
+        "regular_price": str(updated_product.regular_price) if updated_product.regular_price is not None else "",
+        "sale_price": str(updated_product.sale_price) if updated_product.sale_price is not None else "",
+        "stock_status": updated_product.stock_status,
+        "stock_quantity": updated_product.stock_quantity,
+        "status": updated_product.status,
     }
-    if product.type:
-        woo_data["type"] = product.type
-    if product.sku:
-        woo_data["sku"] = product.sku
+    if updated_product.type:
+        woo_data["type"] = updated_product.type
+    if updated_product.sku:
+        woo_data["sku"] = updated_product.sku
 
-    # لاگ اطلاعات ارسالی به ووکامرس
-    logger.info(f"داده‌های ارسالی به ووکامرس برای محصول {product.id}: {woo_data}")
-
-    # ارسال به ووکامرس
     try:
-        woo_response = update_woo_product(site, woo_id, data=woo_data)
-        if not woo_response or "error" in woo_response:
-            error_detail = woo_response.get("error", "پاسخ نامعتبر از ووکامرس")
-            logger.error(f"خطا در همگام‌سازی با ووکامرس: site={site_id}, woo={woo_id}, error={error_detail}")
-            return {
-                "success": False,
-                "error": f"خطا در همگام‌سازی با ووکامرس: {error_detail}",
-                "woo_response": woo_response
-            }
-
-        # سریالایز کردن محصول به‌روز شده برای پاسخ
-        product.refresh_from_db()
-        product_serializer = ProductSerializer(product)
-        return {
-            "success": True,
-            "message": "محصول با موفقیت در دیتابیس و ووکامرس به‌روزرسانی شد.",
-            "product_id": product.id,
-            "product": product_serializer.data
-        }
-
+        if not updated_product.site or not updated_product.site.is_active:
+            return {"success": False, "error": "سایت غیرفعال است"}
+        woo_response = update_woo_product(updated_product.site, updated_product.woo_id, data=woo_data)
     except Exception as e:
-        logger.error(f"استثنا در همگام‌سازی با ووکامرس: site={site_id}, woo={woo_id}, error={e}")
-        return {"success": False, "error": f"خطا در همگام‌سازی با ووکامرس: {str(e)}"}
+        logger.exception("استثنا در فراخوانی ووکامرس")
+        return {"success": False, "error": f"خطا در ارتباط با ووکامرس: {str(e)}"}
+
+    if not woo_response or (isinstance(woo_response, dict) and woo_response.get("error")):
+        err = woo_response.get("error") if isinstance(woo_response, dict) else "پاسخ نامعتبر از ووکامرس"
+        logger.error(f"خطا در همگام‌سازی ووکامرس: {err}")
+        return {"success": False, "error": f"خطا در همگام‌سازی با ووکامرس: {err}", "woo_response": woo_response}
+
+    product.refresh_from_db()
+    out = ProductSerializer(product)
+    return {
+        "success": True,
+        "message": "محصول به‌روز و با ووکامرس سینک شد",
+        "product_id": product.id,
+        "product": out.data,
+        "woo_response": woo_response,
+    }
+
+
+def update_and_sync_product_by_id(product_id: int, data: dict, user=None):
+    """
+    مسیر جدید بر اساس id داخلی
+    """
+    try:
+        product = Product.objects.select_related("site").get(id=product_id)
+    except Product.DoesNotExist:
+        return {"success": False, "error": "محصول یافت نشد"}
+
+    data = _apply_business_rules(product, dict(data))
+    return _persist_and_sync(product, data)
+
+
+# --- سازگاری عقبگرد برای ایمپورت قدیمی در signals.py و هر جای دیگر ---
+def update_and_sync_product(data, user=None):
+    """
+    مسیر قدیمی بر اساس site_id و woo_id
+    """
+    woo_id = data.get("woo_id")
+    site_id = data.get("site_id")
+    if not woo_id or not site_id:
+        return {"success": False, "error": "فیلدهای site_id و woo_id الزامی است"}
+
+    try:
+        product = Product.objects.select_related("site").get(site_id=site_id, woo_id=woo_id)
+    except Product.DoesNotExist:
+        return {"success": False, "error": "محصول یافت نشد"}
+
+    data = _apply_business_rules(product, dict(data))
+    return _persist_and_sync(product, data)

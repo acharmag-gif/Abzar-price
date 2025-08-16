@@ -4,7 +4,6 @@ import ProductTable from "../ProductTable";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-hot-toast";
 import { motion } from "framer-motion";
-import { Search } from "lucide-react";
 
 const qk = {
   refs: (page, query) => ["products-reference", { page, query }],

@@ -1,4 +1,3 @@
-# webscrape/controllers/product_reference_controller.py
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
@@ -6,6 +5,7 @@ from rest_framework import status
 from ..services.product_service import filter_products
 from ..serializers.product_serializers import ProductSerializer
 from ..models import Site
+
 
 @api_view(["GET"])
 def get_reference_products_controller(request):
@@ -20,12 +20,13 @@ def get_reference_products_controller(request):
         "in_stock": request.GET.get("in_stock", "").strip() or None,
         "search": request.GET.get("search", "").strip() or None,
         "sku": request.GET.get("sku", "").strip() or None,
-        "reference_only": True,  # فقط سایت مرجع
+        "reference_only": True,
     }
 
     products_qs = filter_products(filters)
     paginator = PageNumberPagination()
     paginator.page_size = 10
     result_page = paginator.paginate_queryset(products_qs, request)
-    serializer = ProductSerializer(result_page, many=True)
+
+    serializer = ProductSerializer(result_page, many=True, context={"request": request})
     return paginator.get_paginated_response(serializer.data)

@@ -1,9 +1,7 @@
-# your_project/your_app/views/woocommerce_sync.py
-
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from django.db import transaction # اضافه کردن import
+from django.db import transaction
 from ..models import Site, ReferenceProduct
 from ..services.woo_service import process_product_data
 import requests
@@ -38,6 +36,7 @@ class WooCommerceSyncAPIView(APIView):
         all_products = []
 
         try:
+            # دریافت همه محصولات از WooCommerce
             while True:
                 response = requests.get(url, params=params, headers=headers, timeout=30)
                 if response.status_code != 200:
@@ -53,41 +52,37 @@ class WooCommerceSyncAPIView(APIView):
 
             saved_products = []
 
-            # استفاده از transaction برای اطمینان از یکپارچگی کل عملیات
+            # استفاده از transaction برای اطمینان از یکپارچگی عملیات
             with transaction.atomic():
                 for prod_data in all_products:
                     product = process_product_data(prod_data, offers_data=[], site=site)
                     if product:
+                        # اینجا save میکنیم تا calculate_prices اجرا بشه و درصد تخفیف ذخیره بشه
+                        product.save()
                         saved_products.append(product)
 
             total_saved = len(saved_products)
 
-            # اگر سایت مرجع است: پاک‌سازی و ایجاد ReferenceProduct جدید
-            # توجه: این بخش تنها برای سایت‌های مرجع است و تغییر نمی‌کند.
+            # اگر سایت مرجع است، ReferenceProduct ها را هم بروزرسانی کن
             if site.is_reference:
-                # حذف ReferenceProductهایی که sku آن‌ها در محصولات ذخیره شده وجود دارد
                 skus = [p.sku for p in saved_products if p.sku]
-                # ابتدا ReferenceProduct هایی که دیگر در سایت مرجع نیستند را حذف می‌کنیم
+
+                # پاک‌سازی ReferenceProductهایی که دیگر وجود ندارند
                 ReferenceProduct.objects.filter(main_product__site=site).exclude(sku__in=skus).delete()
-                
-                # سپس ReferenceProduct های جدید را ایجاد یا به‌روزرسانی می‌کنیم
-                new_refs = []
+
                 seen_skus = set()
                 for product in saved_products:
                     if not product.sku or product.sku in seen_skus:
                         continue
                     seen_skus.add(product.sku)
-                    
-                    # اگر ReferenceProduct با این sku وجود دارد، آن را به‌روزرسانی می‌کنیم
-                    # اگر نه، یک مورد جدید می‌سازیم.
-                    ref_prod, created = ReferenceProduct.objects.update_or_create(
+
+                    ReferenceProduct.objects.update_or_create(
                         sku=product.sku,
                         defaults={
-                            'name': product.name,
-                            'main_product': product
+                            "name": product.name,
+                            "main_product": product
                         }
                     )
-
 
         except Exception as e:
             errors.append(f"خطا در پردازش سایت {site.name}: {str(e)}")

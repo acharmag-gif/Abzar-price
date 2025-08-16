@@ -7,17 +7,18 @@ import { AuthProvider } from "./contexts/AuthContext";
 import store from "./redux/store";
 import App from "./App";
 import "./index.css";
+import "ag-grid-community/styles/ag-theme-quartz.css";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30000, retry: 1, refetchOnWindowFocus: false }, mutations: { retry: 0 } },
 });
 
 createRoot(document.getElementById("root")).render(
-  <AuthProvider>
-    <Provider store={store}>
-      <QueryClientProvider client={queryClient}>
+  <Provider store={store}>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
         <App />
-      </QueryClientProvider>
-    </Provider>
-  </AuthProvider>
+      </AuthProvider>
+    </QueryClientProvider>
+  </Provider>
 );

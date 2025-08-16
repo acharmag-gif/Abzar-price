@@ -1,6 +1,7 @@
 # webscrape/controllers/accounts_controller.py
 from django.contrib.auth import get_user_model
-from rest_framework import status
+from django.conf import settings
+from rest_framework import status, parsers
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
@@ -18,8 +19,10 @@ from ..services.accounts_services import login_user, register_user, get_user_pro
 
 User = get_user_model()
 
+
 class SignupView(APIView):
     permission_classes = [AllowAny]
+    parser_classes = [parsers.JSONParser, parsers.FormParser, parsers.MultiPartParser]
 
     def post(self, request):
         ser = SignupSerializer(data=request.data)
@@ -36,8 +39,10 @@ class SignupView(APIView):
             return Response(result, status=status.HTTP_400_BAD_REQUEST)
         return Response(result, status=status.HTTP_201_CREATED)
 
+
 class CreateAdminUserView(APIView):
     permission_classes = [AllowAny]
+    parser_classes = [parsers.JSONParser, parsers.FormParser, parsers.MultiPartParser]
 
     def post(self, request):
         data = request.data.copy()
@@ -45,7 +50,10 @@ class CreateAdminUserView(APIView):
         if role not in ["admin", "vendor", "user", "superadmin"]:
             return Response({"error": "Invalid role"}, status=status.HTTP_400_BAD_REQUEST)
         if role == "user":
-            return Response({"error": "Use signup API for creating normal users"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"error": "Use signup API for creating normal users"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         data["is_staff"] = role in ["admin", "superadmin"]
         data["is_superuser"] = role == "superadmin"
@@ -56,12 +64,31 @@ class CreateAdminUserView(APIView):
             return Response(result, status=status.HTTP_400_BAD_REQUEST)
         return Response(result, status=status.HTTP_201_CREATED)
 
+
 class CustomTokenObtainPairView(APIView):
     permission_classes = [AllowAny]
+    # مهم: هر سه پارسر را فعال کن تا JSON/FORM/Multipart همه پشتیبانی شوند
+    parser_classes = [parsers.JSONParser, parsers.FormParser, parsers.MultiPartParser]
 
     def post(self, request):
-        ser = TokenObtainPairSerializer(data=request.data)
+        # دیباگ: ببین چه کلیدهایی رسیدند
+        if getattr(settings, "DEBUG", True):
+            try:
+                print("LOGIN payload keys ->", list(request.data.keys()))
+            except Exception:
+                pass
+
+        # فallback برای نام‌های اشتباه یا متفاوت پسورد
+        data = request.data.copy()
+        if "password" not in data:
+            for alt in ("pass", "password1", "pwd"):
+                if alt in data and data.get(alt):
+                    data["password"] = data[alt]
+                    break
+
+        ser = TokenObtainPairSerializer(data=data)
         if not ser.is_valid():
+            # خروجی خطا را یک‌دست کن تا فرانت راحت‌تر هندل کند
             return Response(ser.errors, status=status.HTTP_400_BAD_REQUEST)
 
         username = ser.validated_data["username"]
@@ -88,6 +115,7 @@ class CustomTokenObtainPairView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
 class SafeTokenRefreshSerializer(TokenRefreshSerializer):
     def validate(self, attrs):
         try:
@@ -97,9 +125,11 @@ class SafeTokenRefreshSerializer(TokenRefreshSerializer):
         except Exception:
             raise AuthenticationFailed("توکن نامعتبر است")
 
+
 class SafeTokenRefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
     serializer_class = SafeTokenRefreshSerializer
+
 
 class UserProfileView(APIView):
     permission_classes = [IsAuthenticated]
@@ -108,16 +138,22 @@ class UserProfileView(APIView):
         data = get_user_profile(request.user)
         return Response(data, status=status.HTTP_200_OK)
 
+
 class ProtectedResourceView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        ser = ProtectedResourceSerializer({"message": f"Hello, {request.user.username}! This is a protected resource."})
+        ser = ProtectedResourceSerializer(
+            {"message": f"Hello, {request.user.username}! This is a protected resource."}
+        )
         return Response(ser.data, status=status.HTTP_200_OK)
+
 
 class ListUsersView(APIView):
     permission_classes = [IsAdminUser]
 
     def get(self, request):
-        users = User.objects.all().values("id", "username", "email", "role", "first_name", "last_name", "phone_number")
+        users = User.objects.all().values(
+            "id", "username", "email", "role", "first_name", "last_name", "phone_number"
+        )
         return Response(list(users), status=status.HTTP_200_OK)
