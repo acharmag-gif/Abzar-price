@@ -2,10 +2,11 @@ import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import toast, { Toaster } from "react-hot-toast";
 import axios from "../utils/axiosInstance";
-import { Search, Edit } from "lucide-react";
+import { Search, Edit, UserPlus } from "lucide-react";
 import EditUserModal from "../components/EditUserModal";
+import CreateUserModal from "../components/CreateUserModal";
 
-// کامپوننت جستجو
+// نوار جستجو
 const SearchBar = ({ filterText, onFilterChange }) => (
   <div className="relative mb-6 max-w-md w-full animate-in fade-in zoom-in duration-500">
     <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
@@ -19,7 +20,7 @@ const SearchBar = ({ filterText, onFilterChange }) => (
   </div>
 );
 
-// کامپوننت لیست کاربران
+// لیست کاربران
 const UserList = ({ users, onEdit, isSuperAdmin }) => (
   <ul className="w-full max-w-4xl bg-base-200 rounded-box shadow-md divide-y divide-base-300 animate-in slide-in-from-bottom duration-700">
     {users.length === 0 ? (
@@ -52,6 +53,7 @@ const UserList = ({ users, onEdit, isSuperAdmin }) => (
 const Users = () => {
   const [filterText, setFilterText] = useState("");
   const [editingUser, setEditingUser] = useState(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [formData, setFormData] = useState({
     id: "",
     username: "",
@@ -60,13 +62,13 @@ const Users = () => {
     first_name: "",
     last_name: "",
   });
+
   const queryClient = useQueryClient();
 
-  // بررسی نقش superadmin
   const isSuperAdmin =
     JSON.parse(localStorage.getItem("user"))?.role === "superadmin";
 
-  // دریافت کاربران
+  // گرفتن کاربران
   const { data: users = [], isLoading } = useQuery({
     queryKey: ["users"],
     queryFn: async () => {
@@ -78,7 +80,7 @@ const Users = () => {
     onError: () => toast.error("خطا در دریافت کاربران"),
   });
 
-  // ویرایش کاربر
+  // تغییر نقش
   const mutation = useMutation({
     mutationFn: (updatedUser) =>
       axios.patch(`/users/${updatedUser.id}/role/`, updatedUser),
@@ -102,14 +104,12 @@ const Users = () => {
     },
   });
 
-  // فیلتر کاربران
   const filteredUsers = users.filter(
     (u) =>
       u.username.toLowerCase().includes(filterText.toLowerCase()) ||
       u.email.toLowerCase().includes(filterText.toLowerCase())
   );
 
-  // شروع ویرایش
   const startEdit = (user) => {
     if (!isSuperAdmin) {
       toast.error("فقط سوپرادمین می‌تواند کاربران را ویرایش کند.");
@@ -126,7 +126,6 @@ const Users = () => {
     });
   };
 
-  // لغو ویرایش
   const cancelEdit = () => {
     setEditingUser(null);
     setFormData({
@@ -139,7 +138,6 @@ const Users = () => {
     });
   };
 
-  // ذخیره تغییرات
   const saveUser = (user, submit = false) => {
     if (submit) {
       if (!user.role) {
@@ -156,12 +154,27 @@ const Users = () => {
     }
   };
 
+  const handleCreated = () => {
+    queryClient.invalidateQueries({ queryKey: ["users"] });
+    setShowCreateModal(false);
+  };
+
   return (
     <div className="p-6 max-w-4xl mx-auto min-h-screen bg-base-100">
       <Toaster position="bottom-right" />
-      <h1 className="text-3xl font-bold mb-6 text-primary animate-in fade-in duration-500">
-        لیست کاربران
-      </h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-3xl font-bold text-primary">لیست کاربران</h1>
+
+        {isSuperAdmin && (
+          <button
+            className="btn btn-primary gap-2 hover:scale-105 transition-transform duration-200"
+            onClick={() => setShowCreateModal(true)}
+          >
+            <UserPlus className="h-5 w-5" />
+            ایجاد کاربر
+          </button>
+        )}
+      </div>
 
       <SearchBar filterText={filterText} onFilterChange={setFilterText} />
 
@@ -182,6 +195,14 @@ const Users = () => {
           user={formData}
           onSave={saveUser}
           onCancel={cancelEdit}
+        />
+      )}
+
+      {showCreateModal && (
+        <CreateUserModal
+          isSuperAdmin={isSuperAdmin}
+          onCancel={() => setShowCreateModal(false)}
+          onCreated={handleCreated}
         />
       )}
     </div>

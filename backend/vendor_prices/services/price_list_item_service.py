@@ -1,8 +1,6 @@
-# vendor_prices/services/price_list_item_service.py
 from decimal import Decimal
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.utils import timezone
 from vendor_prices.models import PriceListItem, PriceList
 from webscrape.models import ReferenceProduct
 
@@ -34,7 +32,6 @@ class PriceListItemService:
         if getattr(request_user, "role", None) == "vendor" and item.price_list.vendor_id != request_user.id:
             raise PermissionDenied("اجازه ویرایش ندارید")
 
-        # آپدیت فیلدها
         if "price" in data and data["price"] is not None:
             item.price = Decimal(str(data["price"]))
         if "discount_percent" in data and data["discount_percent"] is not None:
@@ -47,9 +44,7 @@ class PriceListItemService:
         if "expires_at" in data:
             item.expires_at = data["expires_at"]
 
-        # اگر final_price ندادن ولی قیمت/تخفیف عوض شد، بذار None تا مدل خودش محاسبه کند
-        if item.final_price is None and ( "price" in data or "discount_percent" in data ):
-            # save() خودش final_price رو محاسبه میکند
+        if item.final_price is None and ("price" in data or "discount_percent" in data):
             pass
 
         item.save()

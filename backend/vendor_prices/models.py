@@ -1,4 +1,3 @@
-# vendor_prices/models.py
 from django.db import models
 from django.conf import settings
 from django.utils import timezone
@@ -7,7 +6,6 @@ from django.core.validators import MinValueValidator, MaxValueValidator
 from django.core.exceptions import ValidationError
 
 from webscrape.models import ReferenceProduct
-
 
 class VendorSelectedProduct(models.Model):
     vendor = models.ForeignKey(
@@ -36,7 +34,6 @@ class VendorSelectedProduct(models.Model):
     def __str__(self):
         return f"{self.vendor_id} -> {self.reference_product_id}"
 
-
 class PriceList(models.Model):
     vendor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -49,7 +46,6 @@ class PriceList(models.Model):
     class Meta:
         ordering = ["-created_at"]
         constraints = [
-            # دقیقا یک لیست برای هر همکار
             models.UniqueConstraint(
                 fields=["vendor"],
                 name="uq_single_pricelist_per_vendor",
@@ -58,7 +54,6 @@ class PriceList(models.Model):
 
     def __str__(self):
         return f"PriceList #{self.id} - {self.vendor_id}"
-
 
 class PriceListItem(models.Model):
     price_list = models.ForeignKey(
@@ -87,7 +82,6 @@ class PriceListItem(models.Model):
         default=Decimal("0.00"),
     )
 
-    # قابل ویرایش توسط کاربر؛ اگر خالی باشد از price/discount محاسبه میشه
     final_price = models.DecimalField(
         max_digits=15,
         decimal_places=2,
@@ -95,7 +89,6 @@ class PriceListItem(models.Model):
         blank=True,
     )
 
-    # کنترل وضعیت و انقضا در سطح آیتم
     is_active = models.BooleanField(default=True, db_index=True)
     expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
@@ -143,7 +136,6 @@ class PriceListItem(models.Model):
         return final.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     def clean(self):
-        # vendor فقط روی محصولات انتخاب شده خودش اجازه آیتم دارد
         if self.price_list_id and self.reference_product_id:
             vendor_id = self.price_list.vendor_id
             exists = VendorSelectedProduct.objects.filter(
@@ -155,11 +147,9 @@ class PriceListItem(models.Model):
                 )
 
     def save(self, *args, **kwargs):
-        # اگر final_price داده نشده بود، محاسبه کن
         if self.final_price is None:
             self.final_price = self.calculate_final()
 
-        # اگر تاریخ انقضا گذشته باشد، آیتم را غیرفعال کن
         if self.expires_at and timezone.now() >= self.expires_at:
             self.is_active = False
 

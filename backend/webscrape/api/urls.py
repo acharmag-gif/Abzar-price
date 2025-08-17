@@ -1,51 +1,70 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
+
 from webscrape.controllers import woo_controller, torob_controller
 from webscrape.controllers.product_controller import get_filtered_products_controller
 from webscrape.controllers.singel_Product import get_product_detail_controller
-from webscrape.controllers.update_product_controller import  ProductUpdateSyncAPIView,ProductUpdateSyncByIdAPIView
+from webscrape.controllers.update_product_controller import ProductUpdateSyncAPIView, ProductUpdateSyncByIdAPIView
 from webscrape.controllers.woo_scraping_controller import ProductScrapeAPIView
-from webscrape.controllers.web_seclector_controller import SelectorConfigListCreateAPIView,SelectorConfigRetrieveUpdateDestroyAPIView
-from webscrape.controllers.company_price_controller import add_company_price_view,get_company_prices_by_brand,update_company_price_view
+from webscrape.controllers.web_seclector_controller import (
+    SelectorConfigListCreateAPIView,
+    SelectorConfigRetrieveUpdateDestroyAPIView,
+)
+from webscrape.controllers.company_price_controller import (
+    add_company_price_view,
+    get_company_prices_by_brand,
+    update_company_price_view,
+)
 from webscrape.controllers.brand_controller import get_brands
-from webscrape.controllers.site_controller import SiteListCreateAPIView,SiteRetrieveUpdateDestroyAPIView
+from webscrape.controllers.site_controller import SiteListCreateAPIView, SiteRetrieveUpdateDestroyAPIView
 from webscrape.controllers.product_reference_controller import get_reference_products_controller
-from ..controllers.accounts_controller import     SignupView, CreateAdminUserView, CustomTokenObtainPairView,SafeTokenRefreshView, UserProfileView, ProtectedResourceView, ListUsersView
-from ..controllers.product_controller import get_filtered_products_controller
-from ..controllers.sku_controller import get_reference_by_sku
-from ..controllers.UpdateUserRole_controller import UpdateUserView
 
-
+from webscrape.controllers.accounts_controller import (
+    SignupView,
+    CreateAdminUserView,
+    CustomTokenObtainPairView,
+    SafeTokenRefreshView,
+    UserProfileView,
+    ProtectedResourceView,
+    ListUsersView,
+)
+from webscrape.controllers.sku_controller import get_reference_by_sku
+from webscrape.controllers.UpdateUserRole_controller import UpdateUserView
 
 urlpatterns = [
-    # Users
-    path('create-admin/', CreateAdminUserView.as_view(), name='create_admin_user'),
+    # auth
+    path("create-admin/", CreateAdminUserView.as_view(), name="create_admin_user"),
     path("signup/", SignupView.as_view(), name="signup"),
     path("login/", CustomTokenObtainPairView.as_view(), name="login"),
-    path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("token/refresh/", SafeTokenRefreshView.as_view(), name="token_refresh"),
     path("profile/", UserProfileView.as_view(), name="user_profile"),
     path("protected/", ProtectedResourceView.as_view(), name="protected_resource"),
-    path('users/', ListUsersView.as_view(), name='list_users'),
-    path('users/<int:id>/role/', UpdateUserView.as_view(), name='update-user-role'),
-    # WooCommerce and Scraping
-    path("get-woocommerce-products/",woo_controller.WooCommerceSyncAPIView.as_view(),name="sync_wc_products"),
-    path("scrapetorob/", torob_controller.torob_scrape_view, name="torob_scrape"),
-    path("scrape/", ProductScrapeAPIView.as_view(), name="product_scrape"),
-    # Products
+    path("users/", ListUsersView.as_view(), name="list_users"),
+    path("users/<int:id>/role/", UpdateUserView.as_view(), name="update-user-role"),
+
+    # products
     path("products-reference/", get_reference_products_controller, name="products_reference"),
     path("all-products/", get_filtered_products_controller, name="api_products"),
     path("products/<int:pk>/", get_product_detail_controller, name="product_detail"),
     path("products/<int:id>/update-sync/", ProductUpdateSyncByIdAPIView.as_view(), name="product-update-sync-by-id"),
     path("products/update-sync/", ProductUpdateSyncAPIView.as_view(), name="product-update-sync"),
     path("reference-products/<str:sku>/", get_reference_by_sku),
-    # Web Selector Configs
-    path("selector/configs/",SelectorConfigListCreateAPIView.as_view(),name="selector_list_create"),
-    path("selector/configs/<int:pk>/",SelectorConfigRetrieveUpdateDestroyAPIView.as_view(),name="selector_rud"),
-    # Company Prices
+
+    # scraping
+    path("get-woocommerce-products/", woo_controller.WooCommerceSyncAPIView.as_view(), name="sync_wc_products"),
+    path("scrapetorob/", torob_controller.torob_scrape_view, name="torob_scrape"),
+    path("scrape/", ProductScrapeAPIView.as_view(), name="product_scrape"),
+
+    # selector configs
+    path("selector/configs/", SelectorConfigListCreateAPIView.as_view(), name="selector_list_create"),
+    path("selector/configs/<int:pk>/", SelectorConfigRetrieveUpdateDestroyAPIView.as_view(), name="selector_rud"),
+
+    # company prices
     path("company-price/", add_company_price_view, name="add_company_price"),
     path("company-price/brand/<int:brand_id>/", get_company_prices_by_brand, name="get_company_prices_by_brand"),
     path("company-price/<int:company_price_id>/", update_company_price_view, name="update_company_price"),
-    # Brands and Sites
+
+    # brands and sites
     path("brands/", get_brands, name="get_brands"),
     path("sites/", SiteListCreateAPIView.as_view(), name="site_list_create"),
     path("sites/<int:pk>/", SiteRetrieveUpdateDestroyAPIView.as_view(), name="site_rud"),

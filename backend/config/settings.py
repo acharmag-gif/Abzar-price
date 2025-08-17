@@ -1,3 +1,4 @@
+# config/settings.py
 import environ
 from pathlib import Path
 from datetime import timedelta
@@ -5,20 +6,20 @@ from corsheaders.defaults import default_headers
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# بارگذاری فایل .env
-env = environ.Env(DEBUG=(bool, False))
+env = environ.Env(
+    DEBUG=(bool, False),
+    CORS_ALLOW_ALL_ORIGINS=(bool, False),
+)
 env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env(
     "SECRET_KEY",
     default="django-insecure-vuac16&gcj91t_@+!@#&sa+w_c&y5xwnu@q^@3-m55^9+dt(xp",
 )
-
 DEBUG = env.bool("DEBUG", default=True)
 
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "*"])
 
-# Application definition
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -26,18 +27,25 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+
+    # CORS باید حتما نصب و فعال باشد
+    "corsheaders",
+
     "rest_framework",
     "rest_framework_simplejwt",
-    "corsheaders",
+
     "webscrape",
     "vendor_prices",
-    "django_celery_results",  # اضافه شده
+    "django_celery_results",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
-    "corsheaders.middleware.CorsMiddleware",  # باید بالا باشه
+
+    # CORS باید قبل از Common/CSRFMiddleware باشد
+    "corsheaders.middleware.CorsMiddleware",
+
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -77,9 +85,7 @@ DATABASES = {
 }
 
 AUTH_PASSWORD_VALIDATORS = [
-    {
-        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
-    },
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
@@ -95,14 +101,13 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_USER_MODEL = "webscrape.CustomUser"
 
-# JWT Authentication
+# DRF + JWT
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
 }
-
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=720),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
@@ -111,40 +116,59 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
-# CORS تنظیمات
-CORS_ALLOWED_ORIGINS = env.list(
-    "CORS_ALLOWED_ORIGINS", default=["http://localhost:5173"]
-)
-CORS_ALLOW_CREDENTIALS = True
+# ---------------- CORS/CSRF ----------------
+# Dev راحت: اگر DEBUG==True، همه اوریجین‌ها را باز بگذار (با کوکی کار نمی‌کنی، پس امن‌تره)
+CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=DEBUG)
 
-# CSRF تنظیمات
+# اگر Production یا می‌خوای دقیق محدود کنی:
+if not CORS_ALLOW_ALL_ORIGINS:
+    CORS_ALLOWED_ORIGINS = env.list(
+        "CORS_ALLOWED_ORIGINS",
+        default=[
+            "http://localhost:5173",
+            "http://localhost:5174",
+            "http://localhost:4173",          # vite preview
+            "http://127.0.0.1:5173",
+            "http://127.0.0.1:5174",
+            "http://127.0.0.1:4173",
+        ],
+    )
+
+# چون JWT بدون کوکیه، به CSRF نیاز نداری؛ ولی گذاشتنش بی‌ضرره
 CSRF_TRUSTED_ORIGINS = env.list(
-    "CSRF_TRUSTED_ORIGINS", default=["http://localhost:5173"]
+    "CSRF_TRUSTED_ORIGINS",
+    default=[
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5174",
+    ],
 )
 
+# اگر هدر خاصی داری اضافه کن؛ authorization داخل default_headers هست
 CORS_ALLOW_HEADERS = list(default_headers) + ["cache-control"]
 
-# Redis و Celery
-REDIS_HOST = env("REDIS_HOST", default="localhost")
+# با JWT از کوکی استفاده نمی‌کنی؛ این true/false اهمیتی برای preflight نداره
+CORS_ALLOW_CREDENTIALS = False
+
+# ---------------- Redis / Celery / Cache ----------------
+REDIS_HOST = env("REDIS_HOST", default="redis")  # داخل docker-compose نام سرویس redis است
 REDIS_PORT = env("REDIS_PORT", default="6379")
 
 CELERY_BROKER_URL = f"redis://{REDIS_HOST}:{REDIS_PORT}/0"
 CELERY_RESULT_BACKEND = f"redis://{REDIS_HOST}:{REDIS_PORT}/0"
-
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
-
 
 CACHES = {
     "default": {
         "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": "redis://redis:6379/1",  # <--- اسم سرویس docker-compose
+        "LOCATION": f"redis://{REDIS_HOST}:{REDIS_PORT}/1",
         "OPTIONS": {
             "CLIENT_CLASS": "django_redis.client.DefaultClient",
             "SERIALIZER": "django_redis.serializers.json.JSONSerializer",
-            # اختیاری: اگر دوست داشتی
             "COMPRESSOR": "django_redis.compressors.zlib.ZlibCompressor",
         },
-        "TIMEOUT": 60,  # TTL پیش‌فرض کش (ثانیه) - هرچی صلاحه
+        "TIMEOUT": 60,
     }
 }

@@ -9,14 +9,10 @@ import {
   ListOrdered,
 } from "lucide-react";
 
-const btnHover = {
-  whileHover: { y: -1, scale: 1.02 },
-  whileTap: { scale: 0.98 },
-};
+const btnHover = { whileHover: { y: -1, scale: 1.02 }, whileTap: { scale: 0.98 } };
 
 const isVendorPicked = (vendorId) =>
-  vendorId === "self" ||
-  (typeof vendorId === "number" && Number.isFinite(vendorId));
+  vendorId === "self" || (typeof vendorId === "number" && Number.isFinite(vendorId));
 
 export default function FlowHeader({
   step, // 'vendor' | 'select' | 'build' | 'view'
@@ -28,11 +24,10 @@ export default function FlowHeader({
   onBack,
 }) {
   const vendorPicked = isVendorPicked(vendorId);
-  const lockAll = isAdmin && !vendorPicked; // قفل کلی فقط تا قبل از انتخاب همکار
+  const lockAll = isAdmin && !vendorPicked;
   const canSelect = !lockAll;
   const canBuild = !lockAll && (selectedCount > 0 || !!hasPricelist);
 
-  // قدم اول برای محاسبه وضعیت دکمه برگشت
   const initialStep = useMemo(
     () => (isAdmin ? "vendor" : hasPricelist ? "view" : "select"),
     [isAdmin, hasPricelist]
@@ -46,9 +41,7 @@ export default function FlowHeader({
   };
 
   const tabs = [
-    ...(isAdmin
-      ? [{ id: "vendor", label: "انتخاب همکار", icon: Users2, enabled: true }]
-      : []),
+    ...(isAdmin ? [{ id: "vendor", label: "انتخاب همکار", icon: Users2, enabled: true }] : []),
     ...(!lockAll && hasPricelist
       ? [{ id: "view", label: "نمایش لیست", icon: ListOrdered, enabled: true }]
       : []),
@@ -59,15 +52,9 @@ export default function FlowHeader({
       enabled: canSelect,
       badge: selectedCount || 0,
     },
-    {
-      id: "build",
-      label: "قیمت گذاری",
-      icon: BadgeDollarSign,
-      enabled: canBuild,
-    },
+    { id: "build", label: "قیمت گذاری", icon: BadgeDollarSign, enabled: canBuild },
   ];
 
-  // ادمین تا وقتی همکار انتخاب نکرده به vendor هدایت میشه
   useEffect(() => {
     if (lockAll && step !== "vendor") onNavigate("vendor");
   }, [lockAll, step, onNavigate]);
@@ -79,12 +66,9 @@ export default function FlowHeader({
       transition={{ duration: 0.25 }}
       className="flex items-center justify-between"
     >
-      {/* دکمه برگشت همیشه نمایش داده میشه؛ در قدم اول غیرفعال */}
       <motion.button
         {...btnHover}
-        className={`btn btn-circle btn-sm ${
-          isFirstStep ? "btn-disabled" : "btn-primary text-white"
-        }`}
+        className={`btn btn-circle btn-sm ${isFirstStep ? "btn-disabled" : "btn-primary text-white"}`}
         onClick={() => (!isFirstStep ? onBack() : null)}
         title={isFirstStep ? "در قدم اول برگشت نداریم" : "برگشت"}
         type="button"
@@ -99,14 +83,13 @@ export default function FlowHeader({
         role="tablist"
         aria-label="مراحل"
       >
-        {tabs.map(({ id, label, icon: Icon, enabled, badge }) => {
+        {tabs.map(({ id, label, icon: Icon, enabled, badge = 0 }) => {
           const active = step === id;
           const base =
             "relative whitespace-nowrap select-none rounded-xl border px-3 py-2 md:px-4 md:py-2 text-sm flex items-center gap-2 transition";
           const clsActive = "bg-primary text-white border-primary shadow";
           const clsEnabled = "text-primary hover:bg-primary/10 cursor-pointer";
-          const clsDisabled =
-            "text-base-content/40 border-dashed cursor-default pointer-events-none";
+          const clsDisabled = "text-base-content/40 border-dashed cursor-default pointer-events-none";
 
           return (
             <button
@@ -114,9 +97,7 @@ export default function FlowHeader({
               role="tab"
               aria-selected={active}
               aria-disabled={!enabled}
-              className={`${base} ${
-                active ? clsActive : enabled ? clsEnabled : clsDisabled
-              }`}
+              className={`${base} ${active ? clsActive : enabled ? clsEnabled : clsDisabled}`}
               onClick={() => enabled && onNavigate(id)}
               type="button"
               disabled={!enabled}
@@ -125,7 +106,6 @@ export default function FlowHeader({
             >
               <Icon className="h-4 w-4" />
               <span>{label}</span>
-              {badge > 0 && <span></span>}
             </button>
           );
         })}
