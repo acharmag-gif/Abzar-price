@@ -27,5 +27,4 @@ urlpatterns = [
     path('', home),
     path('admin/', admin.site.urls),
     path('api/', include('webscrape.api.urls')),
-    path('api/', include('vendor_prices.api.urls')),
 ]

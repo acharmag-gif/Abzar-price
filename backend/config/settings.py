@@ -27,25 +27,19 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-
     # CORS باید حتما نصب و فعال باشد
     "corsheaders",
-
     "rest_framework",
     "rest_framework_simplejwt",
-
     "webscrape",
-    "vendor_prices",
     "django_celery_results",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
-
     # CORS باید قبل از Common/CSRFMiddleware باشد
     "corsheaders.middleware.CorsMiddleware",
-
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -85,7 +79,9 @@ DATABASES = {
 }
 
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
+    },
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
@@ -127,7 +123,7 @@ if not CORS_ALLOW_ALL_ORIGINS:
         default=[
             "http://localhost:5173",
             "http://localhost:5174",
-            "http://localhost:4173",          # vite preview
+            "http://localhost:4173",  # vite preview
             "http://127.0.0.1:5173",
             "http://127.0.0.1:5174",
             "http://127.0.0.1:4173",
@@ -152,7 +148,9 @@ CORS_ALLOW_HEADERS = list(default_headers) + ["cache-control"]
 CORS_ALLOW_CREDENTIALS = False
 
 # ---------------- Redis / Celery / Cache ----------------
-REDIS_HOST = env("REDIS_HOST", default="redis")  # داخل docker-compose نام سرویس redis است
+REDIS_HOST = env(
+    "REDIS_HOST", default="redis"
+)  # داخل docker-compose نام سرویس redis است
 REDIS_PORT = env("REDIS_PORT", default="6379")
 
 CELERY_BROKER_URL = f"redis://{REDIS_HOST}:{REDIS_PORT}/0"

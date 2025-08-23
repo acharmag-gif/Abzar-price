@@ -1,5 +1,5 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
+from rest_framework.routers import DefaultRouter
 
 from webscrape.controllers import woo_controller, torob_controller
 from webscrape.controllers.product_controller import get_filtered_products_controller
@@ -18,7 +18,6 @@ from webscrape.controllers.company_price_controller import (
 from webscrape.controllers.brand_controller import get_brands
 from webscrape.controllers.site_controller import SiteListCreateAPIView, SiteRetrieveUpdateDestroyAPIView
 from webscrape.controllers.product_reference_controller import get_reference_products_controller
-
 from webscrape.controllers.accounts_controller import (
     SignupView,
     CreateAdminUserView,
@@ -30,6 +29,13 @@ from webscrape.controllers.accounts_controller import (
 )
 from webscrape.controllers.sku_controller import get_reference_by_sku
 from webscrape.controllers.UpdateUserRole_controller import UpdateUserView
+
+# partner inventory imports
+from webscrape.controllers.partner_inventory_controller import (
+    PartnerInventoryListViewSet,
+    PartnerInventoryItemViewSet,
+    ReferenceSearchView,
+)
 
 urlpatterns = [
     # auth
@@ -68,4 +74,14 @@ urlpatterns = [
     path("brands/", get_brands, name="get_brands"),
     path("sites/", SiteListCreateAPIView.as_view(), name="site_list_create"),
     path("sites/<int:pk>/", SiteRetrieveUpdateDestroyAPIView.as_view(), name="site_rud"),
+
+    # partner inventory
+    path("reference-search/", ReferenceSearchView.as_view(), name="reference-search"),
 ]
+
+# DRF routers for viewsets
+router = DefaultRouter()
+router.register(r"partner-lists", PartnerInventoryListViewSet, basename="partner-list")
+router.register(r"partner-items", PartnerInventoryItemViewSet, basename="partner-item")
+
+urlpatterns += router.urls

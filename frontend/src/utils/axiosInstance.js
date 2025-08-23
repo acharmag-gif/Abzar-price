@@ -1,4 +1,3 @@
-// src/utils/axiosInstance.js
 import axios from "axios";
 
 const BASE_URL = import.meta?.env?.VITE_API_BASE || "http://localhost:8000/api";
@@ -18,118 +17,69 @@ export function clearAll() {
 const AUTH_PATHS = ["/login/", "/signup/", "/token/refresh/"];
 const isAuthUrl = (url) => AUTH_PATHS.some((p) => (url || "").includes(p));
 
-// ---------- main axios (برای همه‌ی درخواست‌ها) ----------
-const api = axios.create({
-  baseURL: BASE_URL,
-  headers: { "Content-Type": "application/json" },
-  // کوکی لازم نداریم چون JWT داریم
-  withCredentials: false,
-  timeout: 30000,
-});
-
-// ---------- raw axios (صرفاً برای رفرش/لاگین در صورت نیاز) ----------
-const raw = axios.create({
+const instance = axios.create({
   baseURL: BASE_URL,
   withCredentials: false,
-  timeout: 30000,
 });
 
-// ---- Request interceptor: حذف Authorization روی مسیرهای auth + تبدیل به urlencoded برای حذف preflight
-api.interceptors.request.use((config) => {
-  config.headers = config.headers || {};
-  const url = config.url || "";
-  const method = (config.method || "get").toLowerCase();
-
-  if (isAuthUrl(url)) {
-    // 1) هیچ Authorization روی مسیرهای احراز هویت
-    delete config.headers.Authorization;
-
-    // 2) برای جلوگیری از preflight، بدنه را urlencoded کن (فقط روی POST/PUT/PATCH)
-    if (["post", "put", "patch"].includes(method) && config.data && typeof config.data === "object" && !(config.data instanceof FormData)) {
-      const usp = new URLSearchParams();
-      Object.entries(config.data).forEach(([k, v]) => {
-        if (v !== undefined && v !== null) usp.append(k, String(v));
-      });
-      config.data = usp.toString();
-      config.headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
-    }
-  } else {
-    // سایر مسیرها: توکن بگذار
+instance.interceptors.request.use((config) => {
+  if (!isAuthUrl(config.url)) {
     const t = getAccess();
     if (t) config.headers.Authorization = `Bearer ${t}`;
-    // مطمئن شو Content-Type اگر بدنه آبجکت بود JSON است
-    if (!config.headers["Content-Type"] && config.data && typeof config.data === "object" && !(config.data instanceof FormData)) {
-      config.headers["Content-Type"] = "application/json";
-    }
   }
-
+  if (!config.headers["Content-Type"]) config.headers["Content-Type"] = "application/json";
+  if (!config.headers["Accept"]) config.headers["Accept"] = "application/json";
   return config;
 });
 
-// ---- Refresh queue
-let isRefreshing = false;
-let waiters = [];
-const subscribe = (cb) => waiters.push(cb);
-const publish = (token) => { waiters.forEach((cb) => cb(token)); waiters = []; };
+let refreshing = false;
+let queue = [];
+const flushQueue = (err, token = null) => {
+  queue.forEach((p) => (err ? p.reject(err) : p.resolve(token)));
+  queue = [];
+};
 
-// ---- Response interceptor: رفرش خودکار
-api.interceptors.response.use(
-  (r) => r,
+instance.interceptors.response.use(
+  (res) => res,
   async (error) => {
-    const original = error?.config || {};
+    const original = error?.config;
     const status = error?.response?.status;
-    const path = original?.url || "";
-    const isAuthPath = isAuthUrl(path);
 
-    if (status === 401 && !original._retry && !isAuthPath) {
-      original._retry = true;
-
-      // اگر در حال رفرش هستیم، منتظر شو
-      if (isRefreshing) {
-        return new Promise((resolve) => {
-          subscribe((token) => {
-            original.headers = original.headers || {};
-            if (token) original.headers.Authorization = `Bearer ${token}`;
-            resolve(api(original));
+    if (status === 401 && !original?._retry && !isAuthUrl(original?.url)) {
+      if (refreshing) {
+        return new Promise((resolve, reject) => queue.push({ resolve, reject }))
+          .then((newToken) => {
+            if (newToken) original.headers.Authorization = `Bearer ${newToken}`;
+            original._retry = true;
+            return instance(original);
           });
-        });
       }
-
-      // شروع رفرش
-      isRefreshing = true;
+      original._retry = true;
+      refreshing = true;
       try {
-        const refresh = getRefresh();
-        if (!refresh) throw new Error("no-refresh-token");
-
-        // برای حذف preflight در رفرش هم urlencoded بفرست
-        const usp = new URLSearchParams();
-        usp.set("refresh", refresh);
-
-        const { data } = await raw.post("/token/refresh/", usp.toString(), {
-          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-        });
-
-        const newAccess = data?.access;
-        if (!newAccess) throw new Error("no-access-token");
-
+        const rtk = getRefresh();
+        if (!rtk) throw error;
+        const { data } = await axios.post(
+          `${BASE_URL}/token/refresh/`,
+          { refresh: rtk },
+          { headers: { "Content-Type": "application/json" } }
+        );
+        const newAccess = data?.access || data?.access_token;
+        if (!newAccess) throw error;
         setAccess(newAccess);
-        isRefreshing = false;
-        publish(newAccess);
-
-        original.headers = original.headers || {};
-        original.headers.Authorization = `Bearer ${newAccess}`;
-        return api(original);
+        instance.defaults.headers.common.Authorization = `Bearer ${newAccess}`;
+        flushQueue(null, newAccess);
+        return instance(original);
       } catch (e) {
-        isRefreshing = false;
-        publish(null);
+        flushQueue(e, null);
         clearAll();
-        if (typeof window !== "undefined") window.location.href = "/login";
-        return Promise.reject(e);
+        throw e;
+      } finally {
+        refreshing = false;
       }
     }
-
-    return Promise.reject(error);
+    throw error;
   }
 );
 
-export default api;
+export default instance;

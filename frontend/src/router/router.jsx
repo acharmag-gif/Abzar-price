@@ -14,7 +14,7 @@ import LoginForm from "../page/Login";
 import Signup from "../page/signup";
 import ProtectedRoute from "../utils/ProtectedRoute";
 import SelectorConfigPage from "../page/SelectorConfigPage";
-import PriceListFlow from "../page/PriceListFlow";
+import PartnerInventory from "../page/PartnerInventory";
 
 const router = createBrowserRouter([
   { path: "/login", element: <LoginForm /> },
@@ -40,7 +40,7 @@ const router = createBrowserRouter([
           { path: "create-price-list", element: <CompanyPriceList /> },
           { path: "create-price-list/:brandId", element: <CreatePriceList /> },
 
-          { path: "vendor-price-list", element: <PriceListFlow /> },
+          { path: "PartnerInventory", element: <PartnerInventory /> },
         ],
       },
     ],

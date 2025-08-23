@@ -1,5 +1,6 @@
+// src/store/authSlice.js
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import api from "../utils/axiosInstance";
+import api, { setAccess, setRefresh } from "../utils/axiosInstance";
 import axios from "axios";
 
 const ACCESS_KEY = "accessToken";
@@ -8,11 +9,8 @@ const USER_KEY = "user";
 const BASE_URL = import.meta?.env?.VITE_API_BASE || "http://localhost:8000/api";
 
 const initialUser = (() => {
-  try {
-    return JSON.parse(localStorage.getItem(USER_KEY) || "null");
-  } catch {
-    return null;
-  }
+  try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); }
+  catch { return null; }
 })();
 
 const initialState = {
@@ -30,11 +28,13 @@ export const loginUser = createAsyncThunk(
   async ({ username, password }, { rejectWithValue }) => {
     try {
       const id = (username || "").trim();
-      const body = id.includes("@")
-        ? { email: id, password }
-        : { username: id, password };
-      const { data } = await api.post("/login/", body);
+      const body = id.includes("@") ? { email: id, password } : { username: id, password };
+      const { data } = await api.post("/login/", body); // در صورت نیاز اگر بک‌اند JSON نمی‌پذیرد، مسیر لاگین را فرم‌انکد کن
       if (!data.access || !data.refresh) throw new Error("token-missing");
+
+      // همگام‌سازی فوری
+      setAccess(data.access);
+      setRefresh(data.refresh);
 
       localStorage.setItem(ACCESS_KEY, data.access);
       localStorage.setItem(REFRESH_KEY, data.refresh);
@@ -59,12 +59,11 @@ export const fetchUserProfile = createAsyncThunk(
       localStorage.setItem(USER_KEY, JSON.stringify(data));
       return data;
     } catch {
-      return rejectWithValue("خطا در دريافت پروفايل");
+      return rejectWithValue("خطا در دریافت پروفایل");
     }
   }
 );
 
-// اگر جايی لازم شد دستی رفرش بزنی، از axios خام استفاده کن تا اينترسپتور وارد لوپ نشود
 export const refreshToken = createAsyncThunk(
   "auth/refreshToken",
   async (_, { rejectWithValue }) => {
@@ -76,14 +75,11 @@ export const refreshToken = createAsyncThunk(
       const { data } = await axios.post(
         `${BASE_URL}/token/refresh/`,
         usp.toString(),
-        {
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-          },
-        }
+        { headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" } }
       );
       if (!data.access) throw new Error("no-access");
       localStorage.setItem(ACCESS_KEY, data.access);
+      setAccess(data.access);
       return data.access;
     } catch {
       localStorage.removeItem(ACCESS_KEY);
@@ -109,52 +105,44 @@ const authSlice = createSlice({
       localStorage.removeItem(REFRESH_KEY);
       localStorage.removeItem(USER_KEY);
     },
-    clearError(state) {
-      state.error = null;
-    },
+    clearError(state) { state.error = null; },
   },
   extraReducers: (b) => {
-    b.addCase(loginUser.pending, (s) => {
-      s.loading = true;
-      s.error = null;
-    })
-      .addCase(loginUser.fulfilled, (s, a) => {
-        s.loading = false;
-        s.accessToken = a.payload.access;
-        s.refreshToken = a.payload.refresh;
-        s.user = a.payload.user;
-        s.isAuthenticated = true;
-      })
-      .addCase(loginUser.rejected, (s, a) => {
-        s.loading = false;
-        s.error = a.payload;
-      })
+    b.addCase(loginUser.pending, (s) => { s.loading = true; s.error = null; })
+     .addCase(loginUser.fulfilled, (s, a) => {
+       s.loading = false;
+       s.accessToken = a.payload.access;
+       s.refreshToken = a.payload.refresh;
+       s.user = a.payload.user;
+       s.isAuthenticated = true;
+     })
+     .addCase(loginUser.rejected, (s, a) => {
+       s.loading = false;
+       s.error = a.payload;
+     })
 
-      .addCase(fetchUserProfile.pending, (s) => {
-        s.loading = true;
-        s.error = null;
-      })
-      .addCase(fetchUserProfile.fulfilled, (s, a) => {
-        s.loading = false;
-        s.user = a.payload;
-        s.isAuthenticated = true;
-      })
-      .addCase(fetchUserProfile.rejected, (s, a) => {
-        s.loading = false;
-        s.error = a.payload;
-      })
+     .addCase(fetchUserProfile.pending, (s) => { s.loading = true; s.error = null; })
+     .addCase(fetchUserProfile.fulfilled, (s, a) => {
+       s.loading = false;
+       s.user = a.payload;
+       s.isAuthenticated = true;
+     })
+     .addCase(fetchUserProfile.rejected, (s, a) => {
+       s.loading = false;
+       s.error = a.payload;
+     })
 
-      .addCase(refreshToken.fulfilled, (s, a) => {
-        s.accessToken = a.payload;
-        s.isAuthenticated = true;
-      })
-      .addCase(refreshToken.rejected, (s, a) => {
-        s.accessToken = null;
-        s.refreshToken = null;
-        s.user = null;
-        s.isAuthenticated = false;
-        s.error = a.payload;
-      });
+     .addCase(refreshToken.fulfilled, (s, a) => {
+       s.accessToken = a.payload;
+       s.isAuthenticated = true;
+     })
+     .addCase(refreshToken.rejected, (s, a) => {
+       s.accessToken = null;
+       s.refreshToken = null;
+       s.user = null;
+       s.isAuthenticated = false;
+       s.error = a.payload;
+     });
   },
 });
 

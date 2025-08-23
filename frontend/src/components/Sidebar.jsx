@@ -17,7 +17,7 @@ const navItems = [
   { label: "داشبورد", href: "/dashboard", icon: Gauge },
   { label: "محصولات", href: "/products", icon: ShoppingCart },
   { label: "لیست شرکت", href: "/create-price-list", icon: Building2 },
-  { label: "لیست همکار", href: "/vendor-price-list", icon: User2Icon },
+  { label: "لیست همکار", href: "/PartnerInventory", icon: User2Icon },
   { label: "کاربران", href: "/users", icon: Users },
   {
     label: "تنظیمات",
