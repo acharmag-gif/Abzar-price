@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
 from webscrape.controllers import woo_controller, torob_controller
@@ -35,7 +35,13 @@ from webscrape.controllers.partner_inventory_controller import (
     PartnerInventoryListViewSet,
     PartnerInventoryItemViewSet,
     ReferenceSearchView,
+    ReferenceSearchIdsView,
 )
+
+# DRF routers for viewsets
+router = DefaultRouter()
+router.register(r"partner-lists", PartnerInventoryListViewSet, basename="partner-list")
+router.register(r"partner-items", PartnerInventoryItemViewSet, basename="partner-item")
 
 urlpatterns = [
     # auth
@@ -76,11 +82,7 @@ urlpatterns = [
     path("sites/<int:pk>/", SiteRetrieveUpdateDestroyAPIView.as_view(), name="site_rud"),
 
     # partner inventory
+    path("", include(router.urls)),
     path("reference-search/", ReferenceSearchView.as_view(), name="reference-search"),
+    path("reference-search/ids/", ReferenceSearchIdsView.as_view(), name="reference-search-ids"),
 ]
-
-# DRF routers for viewsets
-router = DefaultRouter()
-router.register(r"partner-lists", PartnerInventoryListViewSet, basename="partner-list")
-router.register(r"partner-items", PartnerInventoryItemViewSet, basename="partner-item")
-urlpatterns += router.urls

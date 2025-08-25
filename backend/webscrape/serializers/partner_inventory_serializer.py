@@ -1,3 +1,4 @@
+# webscrape/serializers/partner_inventory_serializer.py
 from rest_framework import serializers
 from webscrape.models import PartnerInventoryList, PartnerInventoryItem, ReferenceProduct
 from datetime import date
@@ -31,11 +32,14 @@ class PartnerInventoryItemSerializer(serializers.ModelSerializer):
         ]
 
     def get_company_regular(self, obj):
-        v = obj.get_company_regular()
+        v = getattr(obj, "company_regular", None)
+        if v is None:
+            v = obj.get_company_regular()
         return int(v) if v is not None else 0
 
     def get_has_company_price(self, obj):
-        return obj.get_company_regular() > 0
+        cr = self.get_company_regular(obj)
+        return bool(cr and cr > 0)
 
     def get_valid_until_jalali(self, obj):
         if not obj.valid_until:
