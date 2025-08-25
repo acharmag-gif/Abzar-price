@@ -1,6 +1,7 @@
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Q
+from django.http import HttpResponse
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -16,13 +17,11 @@ from webscrape.serializers.partner_inventory_serializer import (
 from webscrape.permissions import IsOwnerOrAdmin
 from webscrape.services.partner_inventory_service import apply_company_price, bulk_apply_company_price
 
-
 def _require_admin(user):
     role = getattr(user, "role", None)
     if role not in ("admin", "superadmin"):
         raise PermissionDenied("فقط ادمین/سوپرادمین مجاز است.")
     return role
-
 
 class PartnerInventoryListViewSet(viewsets.ModelViewSet):
     queryset = PartnerInventoryList.objects.select_related("owner").all()
@@ -53,7 +52,6 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"], url_path="mine")
     def mine(self, request):
-        # برای vendor لیست خودش؛ ادمین هم اگر بخواهد می‌تواند mine خودش را بگیرد
         lst, _ = PartnerInventoryList.objects.get_or_create(owner=request.user)
         return Response(self.get_serializer(lst).data)
 
@@ -94,7 +92,8 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         ws.title = "items"
         ws.append([
             "reference_id", "reference_sku", "reference_name",
-            "regular_price", "discount_percent", "sale_price", "final_price", "is_available", "valid_until", "note"
+            "regular_price", "discount_percent", "sale_price", "final_price",
+            "is_available", "enabled", "valid_until", "note"
         ])
         for it in lst.items.select_related("reference").all():
             ws.append([
@@ -106,15 +105,20 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
                 int(it.sale_price or 0) if it.sale_price is not None else None,
                 int(it.price or 0),
                 1 if it.is_available else 0,
+                1 if it.enabled else 0,
                 it.valid_until.isoformat() if it.valid_until else "",
                 it.note or "",
             ])
-        for col in range(1, 11):
+        for col in range(1, 12):
             ws.column_dimensions[get_column_letter(col)].width = 18
+
         buf = io.BytesIO()
         wb.save(buf)
         buf.seek(0)
-        resp = Response(buf.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        resp = HttpResponse(
+            buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
         resp["Content-Disposition"] = f"attachment; filename=partner_list_{lst.id}.xlsx"
         return resp
 
@@ -131,7 +135,8 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         headers = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))[0:]]
         expected = [
             "reference_id", "reference_sku", "reference_name",
-            "regular_price", "discount_percent", "sale_price", "final_price", "is_available", "valid_until", "note"
+            "regular_price", "discount_percent", "sale_price", "final_price",
+            "is_available", "enabled", "valid_until", "note"
         ]
         if headers[:len(expected)] != expected:
             return Response({"detail": "هدر فایل اکسل صحیح نیست."}, status=400)
@@ -146,18 +151,21 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
                     ref = ReferenceProduct.objects.get(id=ref_id)
                 except ReferenceProduct.DoesNotExist:
                     continue
+
                 regular = row[3].value
                 discount = row[4].value
                 sale = row[5].value
                 is_av = bool(row[7].value) if row[7].value is not None else True
-                valid_until = row[8].value
-                note = row[9].value
+                enabled = bool(row[8].value) if row[8].value is not None else True
+                valid_until = row[9].value
+                note = row[10].value
 
                 item, is_new = PartnerInventoryItem.objects.get_or_create(list=lst, reference=ref)
                 item.regular_price = regular or 0
                 item.discount_percent = discount or 0
                 item.sale_price = sale if sale not in ("", None) else None
                 item.is_available = is_av
+                item.enabled = enabled
                 item.valid_until = valid_until
                 item.note = note
                 item.save()
@@ -165,7 +173,6 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
                 updated += 0 if is_new else 1
 
         return Response({"created": created, "updated": updated})
-
 
 class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
     queryset = PartnerInventoryItem.objects.select_related("list", "reference", "list__owner").all()
@@ -180,7 +187,6 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         return self.queryset.filter(list__owner=user)
 
     def perform_create(self, serializer):
-        # vendor آیتم را برای لیست خودش می‌سازد؛ ادمین می‌تواند با list_id هم بسازد
         lst_id = self.request.data.get("list") or self.request.data.get("list_id")
         if not lst_id:
             lst, _ = PartnerInventoryList.objects.get_or_create(owner=self.request.user)
@@ -214,14 +220,21 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         count = bulk_apply_company_price(qs, discount)
         return Response({"updated": count})
 
-
 class ReferenceSearchView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         q = request.query_params.get("q", "").strip()
-        qs = ReferenceProduct.objects.all()
+        page = int(request.query_params.get("page", 1))
+        page_size = int(request.query_params.get("page_size", 20))
+        page = 1 if page < 1 else page
+        page_size = 1 if page_size < 1 else min(page_size, 200)
+
+        qs = ReferenceProduct.objects.all().order_by("id")
         if q:
             qs = qs.filter(Q(sku__icontains=q) | Q(name__icontains=q))
-        data = list(qs.values("id", "sku", "name")[:50])
-        return Response(data)
+
+        count = qs.count()
+        start = (page - 1) * page_size
+        rows = list(qs.values("id", "sku", "name")[start: start + page_size])
+        return Response({"count": count, "results": rows})

@@ -83,5 +83,4 @@ urlpatterns = [
 router = DefaultRouter()
 router.register(r"partner-lists", PartnerInventoryListViewSet, basename="partner-list")
 router.register(r"partner-items", PartnerInventoryItemViewSet, basename="partner-item")
-
 urlpatterns += router.urls
