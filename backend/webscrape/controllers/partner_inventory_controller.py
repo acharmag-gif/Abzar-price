@@ -1,6 +1,7 @@
+import logging
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Q, F, Min, Max, Value
+from django.db.models import Q, F, Min, Max
 from django.http import HttpResponse
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -10,13 +11,19 @@ from rest_framework.views import APIView
 from rest_framework.exceptions import PermissionDenied, NotFound, ValidationError
 
 from webscrape.models import (
-    PartnerInventoryList, PartnerInventoryItem, ReferenceProduct, Product, CompanyPrice
+    PartnerInventoryList,
+    PartnerInventoryItem,
+    ReferenceProduct,
 )
 from webscrape.serializers.partner_inventory_serializer import (
-    PartnerInventoryListSerializer, PartnerInventoryItemSerializer,
+    PartnerInventoryListSerializer,
+    PartnerInventoryItemSerializer,
 )
 from webscrape.permissions import IsOwnerOrAdmin
-from webscrape.services.partner_inventory_service import apply_company_price, bulk_apply_company_price
+from webscrape.services.partner_inventory_service import apply_company_price
+
+# تنظیم لاگ
+logger = logging.getLogger(__name__)
 
 # ---------- helpers ----------
 def _require_admin(user):
@@ -25,6 +32,15 @@ def _require_admin(user):
         raise PermissionDenied("فقط ادمین/سوپرادمین مجاز است.")
     return role
 
+def _bool_yn(v: str | None):
+    if v is None:
+        return None
+    v = str(v).strip().lower()
+    if v in ("1", "true", "yes", "y", "on"):
+        return True
+    if v in ("0", "false", "no", "n", "off"):
+        return False
+    return None
 
 # ---------- PartnerInventoryList ----------
 class PartnerInventoryListViewSet(viewsets.ModelViewSet):
@@ -50,6 +66,7 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         owner_id = self.request.data.get("owner_id")
         if role in ("admin", "superadmin") and owner_id:
             from django.contrib.auth import get_user_model
+
             U = get_user_model()
             owner = U.objects.get(id=owner_id)
         serializer.save(owner=owner)
@@ -59,7 +76,6 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         lst, _ = PartnerInventoryList.objects.get_or_create(owner=request.user)
         return Response(self.get_serializer(lst).data)
 
-    # فقط ادمین
     @action(detail=False, methods=["get", "post"], url_path="by-owner")
     def by_owner(self, request):
         _require_admin(request.user)
@@ -71,7 +87,6 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
             if not lst:
                 raise NotFound("برای این کاربر لیستی وجود ندارد.")
             return Response(self.get_serializer(lst).data)
-        # POST: create-or-get
         owner_id = request.data.get("owner_id")
         if not owner_id:
             return Response({"detail": "owner_id الزامی است."}, status=400)
@@ -92,25 +107,37 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = "items"
-        ws.append([
-            "reference_id", "reference_sku", "reference_name",
-            "regular_price", "discount_percent", "sale_price", "final_price",
-            "is_available", "enabled", "valid_until", "note"
-        ])
+        ws.append(
+            [
+                "reference_id",
+                "reference_sku",
+                "reference_name",
+                "regular_price",
+                "discount_percent",
+                "sale_price",
+                "final_price",
+                "is_available",
+                "enabled",
+                "valid_until",
+                "note",
+            ]
+        )
         for it in lst.items.select_related("reference").all():
-            ws.append([
-                it.reference_id,
-                it.reference.sku,
-                it.reference.name or "",
-                int(it.regular_price or 0),
-                float(it.discount_percent or 0),
-                int(it.sale_price or 0) if it.sale_price is not None else None,
-                int(it.price or 0),
-                1 if it.is_available else 0,
-                1 if it.enabled else 0,
-                it.valid_until.isoformat() if it.valid_until else "",
-                it.note or "",
-            ])
+            ws.append(
+                [
+                    it.reference_id,
+                    it.reference.sku,
+                    it.reference.name or "",
+                    int(it.regular_price or 0),
+                    float(it.discount_percent or 0),
+                    int(it.sale_price or 0) if it.sale_price is not None else None,
+                    int(it.price or 0),
+                    1 if it.is_available else 0,
+                    1 if it.enabled else 0,
+                    it.valid_until.isoformat() if it.valid_until else "",
+                    it.note or "",
+                ]
+            )
         for col in range(1, 12):
             ws.column_dimensions[get_column_letter(col)].width = 18
 
@@ -119,7 +146,7 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         buf.seek(0)
         resp = HttpResponse(
             buf.getvalue(),
-            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
         resp["Content-Disposition"] = f"attachment; filename=partner_list_{lst.id}.xlsx"
         return resp
@@ -136,11 +163,19 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         ws = wb.active
         headers = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))[0:]]
         expected = [
-            "reference_id", "reference_sku", "reference_name",
-            "regular_price", "discount_percent", "sale_price", "final_price",
-            "is_available", "enabled", "valid_until", "note"
+            "reference_id",
+            "reference_sku",
+            "reference_name",
+            "regular_price",
+            "discount_percent",
+            "sale_price",
+            "final_price",
+            "is_available",
+            "enabled",
+            "valid_until",
+            "note",
         ]
-        if headers[:len(expected)] != expected:
+        if headers[: len(expected)] != expected:
             return Response({"detail": "هدر فایل اکسل صحیح نیست."}, status=400)
 
         created, updated = 0, 0
@@ -162,7 +197,9 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
                 valid_until = row[9].value
                 note = row[10].value
 
-                item, is_new = PartnerInventoryItem.objects.get_or_create(list=lst, reference=ref)
+                item, is_new = PartnerInventoryItem.objects.get_or_create(
+                    list=lst, reference=ref
+                )
                 item.regular_price = regular or 0
                 item.discount_percent = discount or 0
                 item.sale_price = sale if sale not in ("", None) else None
@@ -175,7 +212,6 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
                 updated += 0 if is_new else 1
 
         return Response({"created": created, "updated": updated})
-
 
 # ---------- PartnerInventoryItem ----------
 class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
@@ -193,45 +229,50 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         else:
             qs = self.queryset.filter(list__owner=user)
 
-        # filters
-        list_id = self.request.query_params.get("list_id")
+        # ---- ALIASES mapping from frontend ----
+        qp = self.request.query_params
+        logger.debug(f"Query params: {qp}") # 👈 لاگ برای دیباگ
+
+        # search: sm -> search
+        search = (qp.get("search") or qp.get("sm") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(reference__name__icontains=search)
+                | Q(reference__sku__icontains=search)
+            )
+
+        # list id
+        list_id = qp.get("list_id")
         if list_id:
             qs = qs.filter(list_id=list_id)
 
-        search = self.request.query_params.get("search", "").strip()
-        if search:
-            qs = qs.filter(
-                Q(reference__name__icontains=search) |
-                Q(reference__sku__icontains=search)
-            )
+        # available yes/no : am -> available
+        available_yn = _bool_yn(qp.get("available") or qp.get("am"))
+        if available_yn is not None:
+            qs = qs.filter(is_available=available_yn)
 
-        available = self.request.query_params.get("available")  # yes/no
-        if available == "yes":
-            qs = qs.filter(is_available=True)
-        elif available == "no":
-            qs = qs.filter(is_available=False)
+        # has_company: hp => yes/no
+        has_company_yn = _bool_yn(qp.get("has_company") or qp.get("hc") or qp.get("hp"))
+        if has_company_yn is not None:
+            qs = qs.annotate(_cmp=F("regular_price"))
+            if has_company_yn:
+                qs = qs.filter(_cmp__gt=0)
+            else:
+                qs = qs.filter(_cmp__lte=0)
+                
+        # enabled yes/no : en alias?
+        enabled_yn = _bool_yn(qp.get("enabled") or qp.get("en"))
+        if enabled_yn is not None:
+            qs = qs.filter(enabled=enabled_yn)
 
-        has_company = self.request.query_params.get("has_company")  # yes/no
-        if has_company == "yes":
-            qs = qs.annotate(_cmp=F("regular_price")).filter(_cmp__gt=0)  # ساده: اگر regular>0 تلقی
-        elif has_company == "no":
-            qs = qs.annotate(_cmp=F("regular_price")).filter(_cmp__lte=0)
+        # active yes/no : ac alias?
+        active_yn = _bool_yn(qp.get("active") or qp.get("ac"))
+        if active_yn is not None:
+            qs = qs.filter(is_active=active_yn)
 
-        enabled = self.request.query_params.get("enabled")  # yes/no
-        if enabled == "yes":
-            qs = qs.filter(enabled=True)
-        elif enabled == "no":
-            qs = qs.filter(enabled=False)
-
-        active = self.request.query_params.get("active")  # yes/no
-        if active == "yes":
-            qs = qs.filter(is_active=True)
-        elif active == "no":
-            qs = qs.filter(is_active=False)
-
-        # price range on final price
-        pmin = self.request.query_params.get("price_min")
-        pmax = self.request.query_params.get("price_max")
+        # price range on final price : pmin/pmax aliases
+        pmin = qp.get("price_min") or qp.get("pmin")
+        pmax = qp.get("price_max") or qp.get("pmax")
         if pmin:
             try:
                 qs = qs.filter(price__gte=int(pmin))
@@ -243,10 +284,32 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
             except Exception:
                 pass
 
-        # multi-column ordering
-        ordering = self.request.query_params.get("ordering", "").strip()
+        # discount range (front uses dmin/dmax) -> discount_percent
+        dmin = qp.get("discount_min") or qp.get("dmin")
+        dmax = qp.get("discount_max") or qp.get("dmax")
+        if dmin:
+            try:
+                qs = qs.filter(discount_percent__gte=int(dmin))
+            except Exception:
+                pass
+        if dmax:
+            try:
+                qs = qs.filter(discount_percent__lte=int(dmax))
+            except Exception:
+                pass
+
+        # multi-column ordering: "ordering" OR (ord, dir)
+        ordering = (qp.get("ordering") or "").strip()
+        logger.debug(f"Ordering requested: {ordering}, ord: {qp.get('ord')}, dir: {qp.get('dir')}") # 👈 لاگ برای دیباگ
+        if not ordering:
+            ord_key = (
+                qp.get("ord") or ""
+            ).strip()
+            dir_key = (qp.get("dir") or "").strip().lower()
+            if ord_key:
+                ordering = f"-{ord_key}" if dir_key == "desc" else ord_key
+
         if ordering:
-            # map friendly keys -> model fields
             mapping = {
                 "reference_name": "reference__name",
                 "reference__name": "reference__name",
@@ -267,18 +330,68 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
                     continue
                 desc = part.startswith("-")
                 key = part[1:] if desc else part
-                fld = mapping.get(key)
+                fld = mapping.get(key, None)
                 if not fld:
+                    logger.warning(f"Invalid ordering key: {key}") # 👈 لاگ برای کلید نامعتبر
                     continue
                 fields.append(("-" if desc else "") + fld)
             if fields:
                 qs = qs.order_by(*fields)
+                logger.debug(f"Applied ordering: {fields}") # 👈 لاگ برای سورت اعمال‌شده
+            else:
+                qs = qs.order_by("reference__name")
+                logger.debug("Fallback to default ordering: reference__name") # 👈 لاگ برای فال‌بک
         else:
             qs = qs.order_by("reference__name")
+            logger.debug("No ordering specified, using default: reference__name") # 👈 لاگ برای پیش‌فرض
 
         return qs
 
-    # ---------- actions ----------
+    def create(self, request, *args, **kwargs):
+        user = request.user
+        role = getattr(user, "role", None)
+
+        ref_id = request.data.get("reference_id")
+        if not ref_id:
+            raise ValidationError({"reference_id": "اجباری است."})
+        try:
+            reference = ReferenceProduct.objects.get(id=ref_id)
+        except ReferenceProduct.DoesNotExist:
+            raise ValidationError({"reference_id": "مرجع یافت نشد."})
+
+        if role in ("admin", "superadmin"):
+            list_id = request.data.get("list_id")
+            if not list_id:
+                raise ValidationError({"list_id": "برای ادمین الزامی است."})
+            try:
+                lst = PartnerInventoryList.objects.get(id=list_id)
+            except PartnerInventoryList.DoesNotExist:
+                raise ValidationError({"list_id": "لیست یافت نشد."})
+        else:
+            lst, _ = PartnerInventoryList.objects.get_or_create(owner=user)
+
+        item, created = PartnerInventoryItem.objects.get_or_create(
+            list=lst, reference=reference
+        )
+
+        for fld in (
+            "is_available",
+            "enabled",
+            "regular_price",
+            "discount_percent",
+            "sale_price",
+            "valid_until",
+            "note",
+        ):
+            if fld in request.data:
+                setattr(item, fld, request.data.get(fld))
+        item.save()
+
+        ser = self.get_serializer(item)
+        return Response(
+            ser.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        )
+
     @action(detail=True, methods=["post"], url_path="apply-company-price")
     def apply_company_price_action(self, request, pk=None):
         item = self.get_object()
@@ -301,21 +414,14 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         qs = self.get_queryset()
         if list_id:
             qs = qs.filter(list_id=list_id)
-        count = bulk_apply_company_price(qs, discount)
-        return Response({"updated": count})
+        cnt = 0
+        for item in qs:
+            apply_company_price(item, discount)
+            cnt += 1
+        return Response({"updated": cnt})
 
-    # ---- NEW: bulk-action to match frontend ----
     @action(detail=False, methods=["post"], url_path="bulk-action")
     def bulk_action(self, request):
-        """
-        payload:
-        {
-          "list_id": 3,
-          "ids": [1,2,3],  # اختیاری؛ اگر خالی بود روی کل فیلتر اعمال می‌شود
-          "action": "delete" | "set_available_true" | "set_available_false" | "set_enabled_true" | "set_enabled_false" | "apply_company",
-          "extra": {"discount_percent": 10}  # برای apply_company
-        }
-        """
         action_name = request.data.get("action")
         list_id = request.data.get("list_id")
         ids = request.data.get("ids") or []
@@ -331,12 +437,12 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
             return Response({"deleted": deleted})
 
         if action_name in ("set_available_true", "set_available_false"):
-            val = (action_name == "set_available_true")
+            val = action_name == "set_available_true"
             updated = qs.update(is_available=val)
             return Response({"updated": updated})
 
         if action_name in ("set_enabled_true", "set_enabled_false"):
-            val = (action_name == "set_enabled_true")
+            val = action_name == "set_enabled_true"
             updated = qs.update(enabled=val)
             return Response({"updated": updated})
 
@@ -355,40 +461,93 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
 
         raise ValidationError({"detail": "action نامعتبر است."})
 
-    # ---- NEW: stats (min/max final price) ----
     @action(detail=False, methods=["get"], url_path="stats")
     def stats(self, request):
         qs = self.get_queryset()
         agg = qs.aggregate(min_price=Min("price"), max_price=Max("price"))
-        return Response({
-            "min_price": int(agg["min_price"] or 0),
-            "max_price": int(agg["max_price"] or 0),
-        })
-
+        return Response(
+            {
+                "min_price": int(agg["min_price"] or 0),
+                "max_price": int(agg["max_price"] or 0),
+            }
+        )
 
 # ---------- Reference search ----------
 class ReferenceSearchView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        q = request.query_params.get("q", "").strip()
-        page = int(request.query_params.get("page", 1))
-        page_size = int(request.query_params.get("page_size", 20))
-        page = 1 if page < 1 else page
-        page_size = 1 if page_size < 1 else min(page_size, 200)
+        qp = request.query_params
+        q = (qp.get("q") or "").strip()
 
-        qs = ReferenceProduct.objects.all().order_by("id")
+        page = qp.get("page")
+        page_size = qp.get("page_size")
+        limit = qp.get("limit")
+        offset = qp.get("offset")
+
+        qs = ReferenceProduct.objects.all()
         if q:
             qs = qs.filter(Q(sku__icontains=q) | Q(name__icontains=q))
 
+        ordering = (qp.get("ordering") or "").strip()
+        if not ordering:
+            ord_key = (qp.get("ord") or "").strip()
+            dir_key = (qp.get("dir") or "").strip().lower()
+            if ord_key:
+                ordering = f"-{ord_key}" if dir_key == "desc" else ord_key
+
+        if ordering:
+            mapping = {
+                "name": "name",
+                "sku": "sku",
+                "id": "id",
+            }
+            fields = []
+            for part in ordering.split(","):
+                part = part.strip()
+                if not part:
+                    continue
+                desc = part.startswith("-")
+                key = part[1:] if desc else part
+                fld = mapping.get(key)
+                if not fld:
+                    continue
+                fields.append(("-" if desc else "") + fld)
+            if fields:
+                qs = qs.order_by(*fields)
+            else:
+                qs = qs.order_by("id")
+        else:
+            qs = qs.order_by("id")
+
         count = qs.count()
-        start = (page - 1) * page_size
-        rows = list(qs.values("id", "sku", "name")[start: start + page_size])
-        # برای سازگاری با فرانت:
-        return Response({"count": count, "results": rows, "next": None, "previous": None})
 
+        if limit is not None or offset is not None:
+            try:
+                lim = max(1, int(limit or 20))
+            except Exception:
+                lim = 20
+            try:
+                off = max(0, int(offset or 0))
+            except Exception:
+                off = 0
+            rows = list(qs.values("id", "sku", "name")[off : off + lim])
+        else:
+            try:
+                p = max(1, int(page or 1))
+            except Exception:
+                p = 1
+            try:
+                ps = max(1, min(int(page_size or 20), 200))
+            except Exception:
+                ps = 20
+            start = (p - 1) * ps
+            rows = list(qs.values("id", "sku", "name")[start : start + ps])
 
-# ---- NEW: ids endpoint for select-all ----
+        return Response(
+            {"count": count, "results": rows, "next": None, "previous": None}
+        )
+
 class ReferenceSearchIdsView(APIView):
     permission_classes = [IsAuthenticated]
 
