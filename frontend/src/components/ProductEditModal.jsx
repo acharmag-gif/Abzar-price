@@ -42,10 +42,10 @@ const calcDiscountPercent = (regular, sale) => {
 const GET_PRODUCT_URL = (id) => `/products/${id}/`;
 
 export default function ProductEditModal({
-  product,            // شامل id داخلی
+  product, // شامل id داخلی
   onClose,
   onUpdateSuccess,
-  mutation,           // والد می‌زند به /products/:id/update-sync/
+  mutation, // والد می‌زند به /products/:id/update-sync/
 }) {
   const queryClient = useQueryClient();
   const initialData = useRef({});
@@ -62,10 +62,9 @@ export default function ProductEditModal({
   });
 
   const [companyPrice, setCompanyPrice] = useState(null);
-  const [loading, setLoading] = useState(false);   // submit
+  const [loading, setLoading] = useState(false); // submit
   const [fetching, setFetching] = useState(false); // GET تازه
   const [error, setError] = useState("");
-  const [companyPriceError, setCompanyPriceError] = useState("");
 
   const [regularPriceRaw, setRegularPriceRaw] = useState("");
   const [salePriceRaw, setSalePriceRaw] = useState("");
@@ -75,8 +74,9 @@ export default function ProductEditModal({
   const hydrateFromEntity = useCallback((entity) => {
     const stockStatus = entity.stock_status ?? "instock";
 
-    const hasFlatRegular = entity.regular_price != null && entity.regular_price !== "";
-    const hasFlatSale    = entity.sale_price    != null && entity.sale_price    !== "";
+    const hasFlatRegular =
+      entity.regular_price != null && entity.regular_price !== "";
+    const hasFlatSale = entity.sale_price != null && entity.sale_price !== "";
 
     const derivedRegular = hasFlatRegular
       ? entity.regular_price
@@ -85,7 +85,8 @@ export default function ProductEditModal({
     const derivedSale = hasFlatSale
       ? entity.sale_price
       : entity.all_prices?.find((ap) => ap.source === "history")?.price ??
-        entity.all_prices?.find((ap) => ap.source === "sale")?.price ?? "";
+        entity.all_prices?.find((ap) => ap.source === "sale")?.price ??
+        "";
 
     // قیمت شرکت
     let latestCompanyPrice = null;
@@ -94,20 +95,19 @@ export default function ProductEditModal({
       latestCompanyPrice = toInt(lcp.price);
     } else if (lcp != null && !isNaN(parseFloat(lcp))) {
       latestCompanyPrice = toInt(lcp);
-    } else if (entity.company_price != null && !isNaN(parseFloat(entity.company_price))) {
+    } else if (
+      entity.company_price != null &&
+      !isNaN(parseFloat(entity.company_price))
+    ) {
       latestCompanyPrice = toInt(entity.company_price);
     }
+    setCompanyPrice(
+      Number.isFinite(latestCompanyPrice) ? latestCompanyPrice : null
+    );
 
-    if (latestCompanyPrice !== null && !isNaN(latestCompanyPrice)) {
-      setCompanyPrice(latestCompanyPrice);
-      setCompanyPriceError("");
-    } else {
-      setCompanyPrice(null);
-      setCompanyPriceError("قیمت شرکت برای این برند موجود نیست");
-    }
-
-    const regStr  = derivedRegular === "" ? "" : formatPriceLocal(derivedRegular);
-    const saleStr = derivedSale   === "" ? "" : formatPriceLocal(derivedSale);
+    const regStr =
+      derivedRegular === "" ? "" : formatPriceLocal(derivedRegular);
+    const saleStr = derivedSale === "" ? "" : formatPriceLocal(derivedSale);
 
     setRegularPriceRaw(regStr);
     setSalePriceRaw(saleStr);
@@ -131,7 +131,7 @@ export default function ProductEditModal({
           ? String(entity.stock_quantity)
           : "1",
       status: entity.status ?? "publish",
-      use_company_price: !!entity.use_company_price,
+      use_company_price: !!entity.use_company_price && !!latestCompanyPrice, // اگر قیمت شرکت نداریم، تیک را خاموش نگه داریم
       discount_percent: discountStr,
     };
 
@@ -164,7 +164,9 @@ export default function ProductEditModal({
       }
     };
     load();
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, [product?.id, hydrateFromEntity, product]);
 
   /* ---------------------- close & refresh (invalidate) ---------------------- */
@@ -184,6 +186,11 @@ export default function ProductEditModal({
       const newValue = type === "checkbox" ? checked : value;
 
       setFormData((prev) => {
+        // اگر کاربر تلاش کند «خواندن از لیست شرکت» را روشن کند ولی قیمت شرکت نداریم، تغییر را نادیده بگیر
+        if (name === "use_company_price" && newValue && companyPrice === null) {
+          return prev;
+        }
+
         const newState = { ...prev, [name]: newValue };
 
         if (name === "stock_status") {
@@ -201,9 +208,8 @@ export default function ProductEditModal({
             newState.sale_price = String(salePriceCalc);
             setSalePriceRaw(String(salePriceCalc));
             setError("");
-          } else if (newValue && companyPrice === null) {
-            setError("قیمت شرکت برای این برند موجود نیست");
-          } else {
+          } else if (!newValue) {
+            // تیک برداشته شد → بازگشت به مقادیر اولیه
             newState.regular_price = initialData.current.regular_price;
             newState.sale_price = initialData.current.sale_price;
             newState.discount_percent =
@@ -346,7 +352,9 @@ export default function ProductEditModal({
     for (const key in formData) {
       if (key === "discount_percent" || key === "use_company_price") continue;
 
-      if (String(formData[key] ?? "") !== String(initialData.current[key] ?? "")) {
+      if (
+        String(formData[key] ?? "") !== String(initialData.current[key] ?? "")
+      ) {
         let value = formData[key];
 
         if (["regular_price", "sale_price"].includes(key)) {
@@ -366,8 +374,8 @@ export default function ProductEditModal({
       { id: product.id, payload },
       {
         onSuccess: () => {
-          onUpdateSuccess?.();   // اگر والد invalidate می‌کند، انجام شود
-          closeAndRefresh();     // و در هر حال invalidate + بستن
+          onUpdateSuccess?.();
+          closeAndRefresh();
         },
         onError: (err) => {
           const serverDetail =
@@ -404,10 +412,17 @@ export default function ProductEditModal({
         </div>
 
         {fetching ? (
-          <div className="py-10 text-center text-gray-500">در حال بارگذاری اطلاعات...</div>
+          <div className="py-10 text-center text-gray-500">
+            در حال بارگذاری اطلاعات...
+          </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
-            <InputField label="نام محصول" name="name" value={formData.name} disabled />
+            <InputField
+              label="نام محصول"
+              name="name"
+              value={formData.name}
+              disabled
+            />
 
             {/* قیمت */}
             <div className="p-4 rounded-lg space-y-3 bg-gray-50">
@@ -422,10 +437,7 @@ export default function ProductEditModal({
                 placeholder="مثلا 120000"
               />
 
-              {companyPriceError && (
-                <div className="text-xs text-red-500">{companyPriceError}</div>
-              )}
-
+              {/* فقط چک‌باکس؛ اگر companyPrice نداریم، disabled می‌ماند؛ پیام خطا نمایش داده نمی‌شود */}
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -434,7 +446,10 @@ export default function ProductEditModal({
                   onChange={handleChange}
                   disabled={companyPrice === null}
                 />
-                <span>خواندن قیمت از لیست شرکت</span>
+                <span
+                  className={`${companyPrice === null ? "text-gray-300" : "text-black"}`}>
+                  خواندن قیمت از لیست شرکت
+                </span>
               </label>
 
               <div className="grid grid-cols-2 gap-3">

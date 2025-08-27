@@ -1,5 +1,11 @@
 // -*- coding: utf-8 -*-
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  useMemo,
+} from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "../../utils/axiosInstance";
 import toast from "react-hot-toast";
@@ -58,8 +64,18 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     },
     {
       applyMode: true,
-      keys: ["sm", "am", "hc", "pmin", "pmax", "dmin", "dmax", "ord", "dir", "pm"],
-      // همه کلیدهای این تب روی URL با پیشوند mg_ ذخیره می‌شن تا با تب‌های دیگر تداخل نکنن
+      keys: [
+        "sm",
+        "am",
+        "hc",
+        "pmin",
+        "pmax",
+        "dmin",
+        "dmax",
+        "ord",
+        "dir",
+        "pm",
+      ],
       urlKeyMap: {
         sm: "mg_sm",
         am: "mg_am",
@@ -81,21 +97,12 @@ export default function ManageItemsTab({ list, isAdminRole }) {
   const queryClient = useQueryClient();
   const [isFilterOpen, setIsFilterOpen] = useState(false);
 
-  // حدود اسلایدرها
+  // slider defaults
   const priceDefaultRef = useRef([0, 100000]);
   const discDefaultRef = useRef([0, 100]);
   const statsLoadedOnceRef = useRef(false);
 
-  // لاگ برای دیباگ
-  useEffect(() => {
-    console.log(
-      "Current URL params:",
-      new URLSearchParams(window.location.search).toString()
-    );
-    console.log("Local state:", local);
-  }, [local]);
-
-  // آمار بازه قیمت
+  // stats for ranges
   const { data: stats } = useQuery({
     queryKey: ["manage-stats", list?.id, local.sm, local.am, local.hc],
     queryFn: async () => {
@@ -124,7 +131,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     statsLoadedOnceRef.current = true;
   }, [list?.id, stats]);
 
-  // ساخت URL بک‌اند
+  // build URL
   const buildUrl = useCallback(() => {
     const params = new URLSearchParams();
     params.set("page", String(pageManage));
@@ -144,7 +151,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
         reference__name: "reference__name",
         regular_price: "regular_price",
         discount_percent: "discount_percent",
-        final_price: "price", // نگاشت به price برای بک‌اند
+        final_price: "price",
       };
       const orderKey = mapping[local.ord] || "reference__name";
       const ord = (local.dir === "desc" ? "-" : "") + orderKey;
@@ -152,13 +159,10 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     } else {
       params.set("ordering", "reference__name");
     }
-
-    const url = `/partner-items/?${params.toString()}`;
-    console.log("Built URL:", url);
-    return url;
+    return `/partner-items/?${params.toString()}`;
   }, [pageManage, list?.id, local]);
 
-  // واکشی آیتم‌ها
+  // fetch items
   const {
     data,
     isLoading,
@@ -183,19 +187,8 @@ export default function ManageItemsTab({ list, isAdminRole }) {
       if (!list?.id)
         return { results: [], count: 0, next: null, previous: null };
       const url = buildUrl();
-      console.log("Fetching URL:", url);
-      try {
-        const response = await axios.get(url);
-        console.log("Fetch response:", response);
-        return response.data;
-      } catch (error) {
-        console.error(
-          "Fetch error:",
-          error.response?.status,
-          error.response?.headers
-        );
-        throw error;
-      }
+      const response = await axios.get(url);
+      return response.data;
     },
     enabled: !!list?.id,
     keepPreviousData: true,
@@ -204,7 +197,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     onError: () => err("دریافت آیتم‌ها با خطا مواجه شد"),
   });
 
-  // نرمال‌سازی
   const items = Array.isArray(data?.results)
     ? data.results
     : Array.isArray(data)
@@ -224,11 +216,9 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     hasNext = items.length === PAGE_SIZE_FALLBACK;
   }
 
-  // ویرایش ایزوله
+  // edit mode
   const [isEditing, setIsEditing] = useState(false);
   const [editRows, setEditRows] = useState({});
-
-  // baseline برای ساخت payload
   const baselineRef = useRef({});
   useEffect(() => {
     const m = {};
@@ -253,7 +243,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
   const [dirtyIds, setDirtyIds] = useState(new Set());
   const markDirty = (id) => setDirtyIds((prev) => new Set([...prev, id]));
 
-  // انتخاب‌ها
+  // selections (برای عملیات گروهی - در موبایل هم نمایش می‌دهیم)
   const [selectedIds, setSelectedIds] = useState(() =>
     loadSelectionLS(list?.id)
   );
@@ -283,14 +273,13 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     });
   };
 
-  // PATCH یک ردیف
+  // patch row
   const patchRow = useMutation({
     mutationFn: ({ id, payload }) =>
       axios.patch(`/partner-items/${id}/`, payload),
     onError: err,
   });
 
-  // ذخیره همه تغییرات
   const saveAll = async () => {
     const idsToSave = Array.from(dirtyIds);
     for (const id of idsToSave) {
@@ -312,10 +301,123 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     }
   };
 
-  // عملیات گروهی
+  // =========================
+  // ✅ Apply Company (Optimistic)
+  // =========================
+
+  // کمک‌متد: محاسبه قیمت فروش بر اساس درصد تخفیف فعلی
+  const computeSaleByDiscount = (regular, discountPercent) => {
+    const reg = asInt(regular ?? 0, 0);
+    const dp = asInt(discountPercent ?? 0, 0);
+    if (!reg) return null;
+    if (!dp) return null; // اگر تخفیف صفر باشد، sale را خالی می‌گذاریم
+    return Math.max(0, Math.round(reg * (1 - dp / 100)));
+  };
+
+  // queryKey فعلی لیست برای setQueryData
+  const currentQueryKey = useMemo(
+    () => [
+      "manage-items",
+      list?.id,
+      pageManage,
+      local.sm,
+      local.am,
+      local.hc,
+      local.pmin,
+      local.pmax,
+      local.dmin,
+      local.dmax,
+      local.ord,
+      local.dir,
+    ],
+    [
+      list?.id,
+      pageManage,
+      local.sm,
+      local.am,
+      local.hc,
+      local.pmin,
+      local.pmax,
+      local.dmin,
+      local.dmax,
+      local.ord,
+      local.dir,
+    ]
+  );
+
+  const applyCompany = useMutation({
+    mutationFn: (rowId) =>
+      axios.post(`/partner-items/${rowId}/apply-company-price/`, {
+        discount_percent: null,
+      }),
+    onMutate: async (rowId) => {
+      await queryClient.cancelQueries({ queryKey: currentQueryKey });
+      const previous = queryClient.getQueryData(currentQueryKey);
+
+      // Optimistic: کش لیست را آپدیت کن
+      queryClient.setQueryData(currentQueryKey, (old) => {
+        if (!old) return old;
+        const hasResults = Array.isArray(old.results);
+        const listArr = hasResults ? old.results : old;
+        if (!Array.isArray(listArr)) return old;
+
+        const mapped = listArr.map((r) => {
+          if (r.id !== rowId) return r;
+          const newRegular = asInt(r.company_regular ?? 0, 0);
+          const newSale = computeSaleByDiscount(
+            newRegular,
+            r.discount_percent
+          );
+          return {
+            ...r,
+            regular_price: newRegular,
+            sale_price: newSale,
+          };
+        });
+
+        return hasResults ? { ...old, results: mapped } : mapped;
+      });
+
+      // اگر در حالت ویرایش هستیم، editRows را هم آپدیت کن
+      if (isEditing) {
+        setEditRows((prev) => {
+          const curr = prev[rowId] ?? items.find((x) => x.id === rowId);
+          if (!curr) return prev;
+          const newRegular = asInt(curr.company_regular ?? 0, 0);
+          const newSale = computeSaleByDiscount(
+            newRegular,
+            curr.discount_percent
+          );
+          return {
+            ...prev,
+            [rowId]: {
+              ...curr,
+              regular_price: newRegular,
+              sale_price: newSale,
+            },
+          };
+        });
+      }
+
+      return { previous };
+    },
+    onError: (e, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(currentQueryKey, ctx.previous);
+      }
+      err(e);
+    },
+    onSuccess: () => {
+      ok("قیمت شرکت اعمال شد");
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: currentQueryKey });
+    },
+  });
+
+  // bulk
   const [bulkModal, setBulkModal] = useState({ open: false, action: null });
   const [bulkDiscount, setBulkDiscount] = useState("");
-
   const bulkAction = useMutation({
     mutationFn: ({ action, ids, extra }) =>
       axios.post("/partner-items/bulk-action/", {
@@ -340,7 +442,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
       return err("برای عملیات گروهی باید حداقل دو ردیف انتخاب شود.");
     setBulkModal({ open: true, action });
   };
-
   const runBulk = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length < 2)
@@ -356,33 +457,24 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     clearSelectionLS(list?.id);
   };
 
-  // سورت (با جلوگیری از تغییرات بی‌اثر)
+  // sort
   const toggleSortKey = useCallback(
     (key) => {
-      const validKeys = [
+      const valid = [
         "reference__name",
         "regular_price",
         "discount_percent",
         "final_price",
       ];
-      const keyNorm = validKeys.includes(key) ? key : "reference__name";
+      const keyNorm = valid.includes(key) ? key : "reference__name";
       const nextDir =
         local.ord === keyNorm ? (local.dir === "asc" ? "desc" : "asc") : "asc";
-
-      // اگر هیچ تغییری اتفاق نمی‌افتد، skip
       if (local.ord === keyNorm && local.dir === nextDir) return;
-
-      console.log("Sorting by:", keyNorm, "Direction:", nextDir);
-      applyPatch({
-        ord: keyNorm,
-        dir: nextDir,
-        pm: "1",
-      });
+      applyPatch({ ord: keyNorm, dir: nextDir, pm: "1" });
     },
     [local.ord, local.dir, applyPatch]
   );
 
-  // اعمال/پاک کردن فیلترها
   const applyAllFilters = useCallback(() => {
     applyPatch({
       sm: local.sm,
@@ -403,7 +495,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     setIsFilterOpen(false);
   }, [resetAll]);
 
-  // صفحه‌بندی
   const goToPage = useCallback(
     (newPage) => {
       if (newPage < 1) return;
@@ -412,7 +503,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     [applyPatch]
   );
 
-  // مقادیر اسلایدرها
   const [pminDefault, pmaxDefault] = priceDefaultRef.current;
   const priceSliderValue = [
     clamp(
@@ -440,11 +530,12 @@ export default function ManageItemsTab({ list, isAdminRole }) {
     ),
   ];
 
+  // ---------- RENDER ----------
   return (
     <div className="space-y-4">
-      {/* نوار سرچ و کنترل‌ها */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
+      {/* Top bar (responsive) */}
+      <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+        <div className="relative flex-1 min-w-0">
           <input
             className="input input-bordered w-full pr-10"
             placeholder="جستجو بر اساس نام (حداقل ۲ کاراکتر)..."
@@ -457,24 +548,159 @@ export default function ManageItemsTab({ list, isAdminRole }) {
           <Search className="w-5 h-5 absolute right-3 top-1/2 -translate-y-1/2 text-base-content/60" />
         </div>
 
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          onClick={() => setIsFilterOpen((v) => !v)}
-        >
-          <Filter className="w-4 h-4" />
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setIsFilterOpen((v) => !v)}
+          >
+            <Filter className="w-4 h-4" />
+          </button>
 
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          onClick={clearAll}
-        >
-          پاک‌کردن همه
-        </button>
+          {!isEditing && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={async () => {
+                try {
+                  const res = await axios.post(
+                    `/partner-lists/${list.id}/export-xlsx/`,
+                    {},
+                    { responseType: "blob" }
+                  );
+                  const url = window.URL.createObjectURL(new Blob([res.data]));
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.setAttribute("download", `partner_list_${list.id}.xlsx`);
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  window.URL.revokeObjectURL(url);
+                  ok("خروجی اکسل دانلود شد");
+                } catch (e) {
+                  err(e);
+                }
+              }}
+              disabled={!list?.id}
+            >
+              <Download className="w-4 h-4 ml-2" />
+              دریافت اکسل
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`btn btn-sm ${
+              isEditing ? "btn-warning" : "btn-outline"
+            }`}
+            onClick={() => {
+              if (!isEditing) {
+                const snap = {};
+                items.forEach((r) => (snap[r.id] = { ...r }));
+                setEditRows(snap);
+                setDirtyIds(new Set());
+              }
+              setIsEditing((v) => !v);
+            }}
+          >
+            <Edit className="w-4 h-4 ml-2" />
+            {isEditing ? "لغو ویرایش" : "ویرایش"}
+          </button>
+
+          {isEditing && (
+            <>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={saveAll}
+                disabled={dirtyIds.size === 0}
+              >
+                <Save className="w-4 h-4 ml-2" />
+                ذخیره همه
+              </button>
+
+              <div className="dropdown dropdown-end">
+                <label
+                  tabIndex={0}
+                  className={`btn btn-sm btn-accent ${
+                    selectedIds.size < 2 ? "btn-disabled" : ""
+                  }`}
+                >
+                  عملیات گروهی
+                </label>
+                <ul
+                  tabIndex={0}
+                  className="dropdown-content menu p-2 shadow bg-base-100 rounded-box w-64 z-50"
+                >
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => openBulk("apply_company")}
+                    >
+                      اعمال قیمت شرکت (اختیاری: درصد)
+                    </button>
+                  </li>
+                  <li>
+                    <button type="button" onClick={() => openBulk("delete")}>
+                      حذف انتخاب‌شده‌ها
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => openBulk("set_available_true")}
+                    >
+                      موجود کردن
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => openBulk("set_available_false")}
+                    >
+                      ناموجود کردن
+                    </button>
+                  </li>
+                </ul>
+              </div>
+
+              <label
+                className="btn btn-primary btn-sm cursor-pointer"
+                title="ورود اکسل"
+              >
+                <Upload className="w-4 h-4 ml-2" />
+                ورود
+                <input
+                  type="file"
+                  accept=".xlsx"
+                  className="hidden"
+                  onChange={async (e) => {
+                    if (!list?.id) return;
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const fd = new FormData();
+                    fd.append("file", f);
+                    try {
+                      await axios.post(
+                        `/partner-lists/${list.id}/import-xlsx/`,
+                        fd,
+                        { headers: { "Content-Type": "multipart/form-data" } }
+                      );
+                      e.target.value = "";
+                      await refetchItems();
+                      ok("ورود اکسل انجام شد");
+                    } catch (e2) {
+                      err(e2);
+                    }
+                  }}
+                />
+              </label>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* پنل فیلترها */}
+      {/* Filters panel */}
       {isFilterOpen && (
         <FiltersPanel
           local={local}
@@ -488,154 +714,285 @@ export default function ManageItemsTab({ list, isAdminRole }) {
         />
       )}
 
-      {/* نوار بالا */}
-      <div className="flex flex-wrap items-center gap-3">
-        {!isEditing && (
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={async () => {
-              try {
-                const res = await axios.post(
-                  `/partner-lists/${list.id}/export-xlsx/`,
-                  {},
-                  { responseType: "blob" }
-                );
-                const url = window.URL.createObjectURL(new Blob([res.data]));
-                const a = document.createElement("a");
-                a.href = url;
-                a.setAttribute("download", `partner_list_${list.id}.xlsx`);
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                window.URL.revokeObjectURL(url);
-                ok("خروجی اکسل دانلود شد");
-              } catch (e) {
-                err(e);
-              }
-            }}
-            disabled={!list?.id}
-            title="دریافت اکسل"
-          >
-            <Download className="w-4 h-4 ml-2" />
-            دریافت اکسل
-          </button>
-        )}
+      {/* ========= Mobile: Cards ========= */}
+      <div className="md:hidden space-y-3">
+        {isLoading ? (
+          <div className="text-center py-10 text-gray-500">
+            در حال بارگذاری...
+          </div>
+        ) : isError ? (
+          <div className="text-center py-10 text-red-500">
+            خطا در دریافت داده
+          </div>
+        ) : items.length === 0 ? (
+          <div className="text-center py-10 text-gray-500">آیتمی یافت نشد</div>
+        ) : (
+          items.map((row) => {
+            const model = isEditing ? editRows[row.id] ?? row : row;
+            const hasCompany = asInt(model.company_regular ?? 0) > 0;
 
-        <button
-          type="button"
-          className={`btn btn-sm ${isEditing ? "btn-warning" : "btn-outline"}`}
-          onClick={() => {
-            if (!isEditing) {
-              const snap = {};
-              items.forEach((r) => (snap[r.id] = { ...r }));
-              setEditRows(snap);
-              setDirtyIds(new Set());
-            }
-            setIsEditing((v) => !v);
-          }}
-        >
-          <Edit className="w-4 h-4 ml-2" />
-          {isEditing ? "لغو ویرایش" : "ویرایش"}
-        </button>
-
-        {isEditing && (
-          <>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={saveAll}
-              disabled={dirtyIds.size === 0}
-            >
-              <Save className="w-4 h-4 ml-2" />
-              ذخیره همه
-            </button>
-
-            <div className="dropdown">
-              <label
-                tabIndex={0}
-                className={`btn btn-sm btn-accent ${
-                  selectedIds.size < 2 ? "btn-disabled" : ""
-                }`}
+            return (
+              <div
+                key={row.id}
+                className="card bg-base-100 shadow-sm border p-3"
               >
-                عملیات گروهی
-              </label>
-              <ul
-                tabIndex={0}
-                className="dropdown-content menu p-2 shadow bg-base-100 rounded-box w-64 z-50"
-              >
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => openBulk("apply_company")}
-                  >
-                    اعمال قیمت شرکت (اختیاری: درصد)
-                  </button>
-                </li>
-                <li>
-                  <button type="button" onClick={() => openBulk("delete")}>
-                    حذف انتخاب‌شده‌ها
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => openBulk("set_available_true")}
-                  >
-                    موجود کردن
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => openBulk("set_available_false")}
-                  >
-                    ناموجود کردن
-                  </button>
-                </li>
-              </ul>
-            </div>
+                {/* بالا: نام + انتخاب */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-medium leading-6 break-words">
+                    {model.reference?.name || "-"}
+                  </div>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="checkbox checkbox-sm"
+                      checked={selectedIds.has(row.id)}
+                      onChange={() => toggleRow(row.id)}
+                    />
+                  </label>
+                </div>
 
-            <label
-              className="btn btn-primary btn-sm cursor-pointer"
-              title="ورود اکسل"
-            >
-              <Upload className="w-4 h-4 ml-2" />
-              ورود
-              <input
-                type="file"
-                accept=".xlsx"
-                className="hidden"
-                onChange={async (e) => {
-                  if (!list?.id) return;
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  const fd = new FormData();
-                  fd.append("file", f);
-                  try {
-                    await axios.post(
-                      `/partner-lists/${list.id}/import-xlsx/`,
-                      fd,
-                      {
-                        headers: { "Content-Type": "multipart/form-data" },
-                      }
-                    );
-                    e.target.value = "";
-                    await refetchItems();
-                    ok("ورود اکسل انجام شد");
-                  } catch (e2) {
-                    err(e2);
-                  }
-                }}
-              />
-            </label>
-          </>
+                {/* میانی: قیمت‌ها */}
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div className="text-xs text-base-content/60">قیمت</div>
+                  <div className="text-left">
+                    {isEditing ? (
+                      <input
+                        type="number"
+                        step="1"
+                        className="input input-bordered input-xs w-full"
+                        value={asInt(model.regular_price ?? 0)}
+                        onChange={(e) => {
+                          const val = asInt(e.target.value, 0);
+                          setEditRows((prev) => {
+                            const next = {
+                              ...prev,
+                              [row.id]: { ...model, regular_price: val },
+                            };
+                            if (
+                              asInt(next[row.id].discount_percent || 0, 0) > 0
+                            ) {
+                              next[row.id] = syncPercentToSale(next[row.id]);
+                            }
+                            return next;
+                          });
+                          markDirty(row.id);
+                        }}
+                      />
+                    ) : (
+                      <span className="badge badge-ghost">
+                        {asInt(model.regular_price ?? 0).toLocaleString(
+                          "fa-IR"
+                        )}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="text-xs text-base-content/60">% تخفیف</div>
+                  <div className="text-left">
+                    {isEditing ? (
+                      <input
+                        type="number"
+                        step="1"
+                        className="input input-bordered input-xs w-full"
+                        value={asInt(model.discount_percent ?? 0)}
+                        onChange={(e) => {
+                          const val = asInt(e.target.value, 0);
+                          setEditRows((prev) => ({
+                            ...prev,
+                            [row.id]: syncPercentToSale({
+                              ...model,
+                              discount_percent: val,
+                            }),
+                          }));
+                          markDirty(row.id);
+                        }}
+                      />
+                    ) : (
+                      <span className="badge badge-ghost">
+                        {asInt(model.discount_percent ?? 0)}%
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="text-xs text-base-content/60">قیمت فروش</div>
+                  <div className="text-left">
+                    {isEditing ? (
+                      <input
+                        type="number"
+                        step="1"
+                        className="input input-bordered input-xs w-full"
+                        placeholder="قیمت نهایی"
+                        value={
+                          model.sale_price == null
+                            ? ""
+                            : asInt(model.sale_price)
+                        }
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setEditRows((prev) => ({
+                            ...prev,
+                            [row.id]: syncSaleToPercent({
+                              ...model,
+                              sale_price: raw === "" ? null : asInt(raw, 0),
+                            }),
+                          }));
+                          markDirty(row.id);
+                        }}
+                      />
+                    ) : (
+                      <span className="badge badge-ghost">
+                        {model.sale_price == null
+                          ? "-"
+                          : asInt(model.sale_price).toLocaleString("fa-IR")}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="text-xs text-base-content/60">قیمت شرکت</div>
+                  <div className="text-left">
+                    <span
+                      className={`badge ${
+                        hasCompany ? "badge-ghost" : "badge-outline opacity-60"
+                      }`}
+                    >
+                      {hasCompany
+                        ? asInt(model.company_regular).toLocaleString("fa-IR")
+                        : "-"}
+                    </span>
+                  </div>
+
+                  {isAdminRole && (
+                    <>
+                      <div className="text-xs text-base-content/60">اعتبار</div>
+                      <div className="text-left">
+                        {isEditing ? (
+                          <DatePicker
+                            value={
+                              model.valid_until
+                                ? toJalaliOrEmpty(model.valid_until)
+                                : ""
+                            }
+                            onChange={(v) => {
+                              const j = Array.isArray(v) ? v?.[0] : v;
+                              const valueJ =
+                                j?.format?.("YYYY/MM/DD") ||
+                                (typeof j === "string" ? j : null);
+                              setEditRows((prev) => ({
+                                ...prev,
+                                [row.id]: {
+                                  ...model,
+                                  valid_until: toGregorianOrNull(valueJ),
+                                },
+                              }));
+                              markDirty(row.id);
+                            }}
+                            calendar={persian}
+                            locale={persian_fa}
+                            calendarPosition="bottom-center"
+                            inputClass="input input-bordered input-xs w-full"
+                            format="YYYY/MM/DD"
+                            containerClassName="inline-block w/full"
+                          />
+                        ) : (
+                          <span className="badge badge-ghost">
+                            {toJalaliOrEmpty(model.valid_until) || "-"}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* پایین: وضعیت + اکشن‌ها */}
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <div>
+                    {isEditing ? (
+                      <div className="inline-flex rounded-full overflow-hidden border">
+                        <button
+                          type="button"
+                          className={`px-2 py-0.5 text-xs ${
+                            model.is_available
+                              ? "bg-success text-success-content"
+                              : "bg-base-100 text-base-content/70"
+                          }`}
+                          onClick={() => {
+                            setEditRows((p) => ({
+                              ...p,
+                              [row.id]: { ...model, is_available: true },
+                            }));
+                            markDirty(row.id);
+                          }}
+                        >
+                          موجود
+                        </button>
+                        <button
+                          type="button"
+                          className={`px-2 py-0.5 text-xs ${
+                            !model.is_available
+                              ? "bg-error text-error-content"
+                              : "bg-base-100 text-base-content/70"
+                          }`}
+                          onClick={() => {
+                            setEditRows((p) => ({
+                              ...p,
+                              [row.id]: { ...model, is_available: false },
+                            }));
+                            markDirty(row.id);
+                          }}
+                        >
+                          ناموجود
+                        </button>
+                      </div>
+                    ) : (
+                      <span
+                        className={`badge ${
+                          model.is_available ? "badge-success" : "badge-error"
+                        }`}
+                      >
+                        {model.is_available ? "موجود" : "ناموجود"}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {/* دکمه اعمال شرکت: همیشه نمایش بده */}
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-accent"
+                      disabled={!hasCompany || applyCompany.isPending}
+                      onClick={() => applyCompany.mutate(row.id)}
+                      title="خواندن از لیست شرکت"
+                    >
+                      شرکت
+                    </button>
+
+                    {/* حذف */}
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-error"
+                      onClick={async () => {
+                        try {
+                          await axios.delete(`/partner-items/${row.id}/`);
+                          ok("حذف شد");
+                          await refetchItems();
+                        } catch (e) {
+                          err(e);
+                        }
+                      }}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })
         )}
       </div>
 
-      {/* جدول دسکتاپ */}
-      <div className="hidden md:block bg-white rounded-xl shadow-md overflow-x-auto">
-        <table className="w-full border-collapse table-auto">
+      {/* ========= Desktop: Table ========= */}
+      <div className="hidden md:block bg-white rounded-xl shadow-md overflow-x-auto p-4">
+        <table className="w-full border-collapse table-auto ">
           <thead>
             <tr>
               <th className="w-10 text-center py-3 border-b">
@@ -646,7 +1003,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                   onChange={(e) => toggleHeaderSelect(e.target.checked)}
                 />
               </th>
-
               <th
                 className="text-right py-3 border-b cursor-pointer select-none min-w-64"
                 onClick={() => toggleSortKey("reference__name")}
@@ -660,12 +1016,11 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                     <ChevronDown className="inline w-4 h-4 mr-1" />
                   ))}
               </th>
-
               <th
                 className="text-right py-3 border-b cursor-pointer select-none"
                 onClick={() => toggleSortKey("regular_price")}
               >
-                قیمت اصلی
+                قیمت
                 {local.ord === "regular_price" &&
                   (local.dir === "asc" ? (
                     <ChevronUp className="inline w-4 h-4 mr-1" />
@@ -673,7 +1028,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                     <ChevronDown className="inline w-4 h-4 mr-1" />
                   ))}
               </th>
-
               <th
                 className="text-right py-3 border-b cursor-pointer select-none"
                 onClick={() => toggleSortKey("discount_percent")}
@@ -686,12 +1040,11 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                     <ChevronDown className="inline w-4 h-4 mr-1" />
                   ))}
               </th>
-
               <th
                 className="text-right py-3 border-b cursor-pointer select-none"
                 onClick={() => toggleSortKey("final_price")}
               >
-                قیمت نهایی
+                قیمت فروش
                 {local.ord === "final_price" &&
                   (local.dir === "asc" ? (
                     <ChevronUp className="inline w-4 h-4 mr-1" />
@@ -699,15 +1052,14 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                     <ChevronDown className="inline w-4 h-4 mr-1" />
                   ))}
               </th>
-
               <th className="text-right py-3 border-b">
                 <div className="flex items-center gap-1">
-                  <Factory className="w-4 h-4" /> قیمت شرکت
+                  <Factory className="w-4 h-4" />
+                  شرکت
                 </div>
               </th>
-
               {isAdminRole && (
-                <th className="text-right py-3 border-b">اعتبار (جلالی)</th>
+                <th className="text-right py-3 border-b">اعتبار</th>
               )}
               <th className="text-center py-3 border-b">وضعیت</th>
               <th className="text-center py-3 border-b">اقدام</th>
@@ -759,9 +1111,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                         onChange={() => toggleRow(row.id)}
                       />
                     </td>
-
                     <td className="py-2">{model.reference?.name || "-"}</td>
-
                     <td className="py-2">
                       {isEditing ? (
                         <input
@@ -778,9 +1128,8 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                               };
                               if (
                                 asInt(next[row.id].discount_percent || 0, 0) > 0
-                              ) {
+                              )
                                 next[row.id] = syncPercentToSale(next[row.id]);
-                              }
                               return next;
                             });
                             markDirty(row.id);
@@ -794,7 +1143,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                         </span>
                       )}
                     </td>
-
                     <td className="py-2">
                       {isEditing ? (
                         <input
@@ -820,14 +1168,13 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                         </span>
                       )}
                     </td>
-
                     <td className="py-2">
                       {isEditing ? (
                         <input
                           type="number"
                           step="1"
                           className="input input-bordered input-xs w-28"
-                          placeholder="قیمت نهایی"
+                          placeholder="قیمت فروش"
                           value={
                             model.sale_price == null
                               ? ""
@@ -853,7 +1200,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                         </span>
                       )}
                     </td>
-
                     <td className="py-2">
                       <span
                         className={`px-2 py-1 rounded inline-block min-w-20 text-center ${
@@ -867,7 +1213,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                           : "-"}
                       </span>
                     </td>
-
                     {isAdminRole && (
                       <td className="py-2">
                         {isEditing ? (
@@ -894,6 +1239,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                             calendar={persian}
                             locale={persian_fa}
                             calendarPosition="bottom-right"
+                            inputClassName="input input-bordered input-xs w-32"
                             inputClass="input input-bordered input-xs w-32"
                             format="YYYY/MM/DD"
                             containerClassName="inline-block"
@@ -905,7 +1251,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                         )}
                       </td>
                     )}
-
                     <td className="py-2 text-center">
                       {isEditing ? (
                         <div className="inline-flex rounded-full overflow-hidden border">
@@ -954,30 +1299,19 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                         </span>
                       )}
                     </td>
-
                     <td className="text-center py-2">
                       <div className="flex items-center justify-center gap-2">
-                        {isEditing && (
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-accent"
-                            onClick={async () => {
-                              try {
-                                await axios.post(
-                                  `/partner-items/${row.id}/apply-company-price/`,
-                                  { discount_percent: null }
-                                );
-                                ok("قیمت شرکت اعمال شد");
-                                await refetchItems();
-                              } catch (e) {
-                                err(e);
-                              }
-                            }}
-                            title="خواندن از لیست شرکت"
-                          >
-                            شرکت
-                          </button>
-                        )}
+                        {/* دکمه اعمال شرکت: همیشه نشان داده شود */}
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-accent"
+                          disabled={!hasCompany || applyCompany.isPending}
+                          onClick={() => applyCompany.mutate(row.id)}
+                          title="خواندن از لیست شرکت"
+                        >
+                          شرکت
+                        </button>
+
                         <button
                           type="button"
                           className="btn btn-xs btn-error"
@@ -1003,7 +1337,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
         </table>
       </div>
 
-      {/* صفحه‌بندی */}
+      {/* Pagination */}
       <div className="flex justify-center gap-3 mt-4">
         <button
           type="button"
@@ -1026,10 +1360,10 @@ export default function ManageItemsTab({ list, isAdminRole }) {
         </button>
       </div>
 
-      {/* Modal گروهی */}
+      {/* Bulk modal (responsive width) */}
       {bulkModal.open && (
         <div className="modal modal-open">
-          <div className="modal-box">
+          <div className="modal-box w-11/12 max-w-sm">
             <h3 className="font-bold text-lg mb-2">تأیید عملیات گروهی</h3>
             <p className="mb-3 text-sm">
               {selectedIds.size.toLocaleString("fa-IR")} ردیف انتخاب شده‌اند.
@@ -1044,7 +1378,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                     type="number"
                     inputMode="numeric"
                     placeholder="مثلاً 10"
-                    className="input input-bordered w-48 pr-10"
+                    className="input input-bordered w-full pr-10"
                     value={bulkDiscount}
                     onChange={(e) => setBulkDiscount(e.target.value)}
                   />
