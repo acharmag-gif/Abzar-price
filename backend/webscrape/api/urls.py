@@ -24,7 +24,9 @@ from webscrape.controllers.site_controller import (
     SiteListCreateAPIView,
     SiteRetrieveUpdateDestroyAPIView,
 )
-from webscrape.controllers.product_reference_controller import get_reference_products_controller
+from webscrape.controllers.product_reference_controller import (
+    get_reference_products_controller,
+)
 from webscrape.controllers.accounts_controller import (
     SignupView,
     CreateAdminUserView,
@@ -43,10 +45,22 @@ from webscrape.controllers.partner_inventory_controller import (
     ReferenceSearchView,
     ReferenceSearchIdsView,
 )
+from webscrape.controllers.mirror_controller import (
+    MirrorBindingViewSet,
+    MirrorPendingViewSet,
+    MirrorLogViewSet,
+)
 
 router = DefaultRouter()
+
+# Partner inventory
 router.register(r"partner-lists", PartnerInventoryListViewSet, basename="partner-list")
 router.register(r"partner-items", PartnerInventoryItemViewSet, basename="partner-item")
+
+# Mirror
+router.register(r"mirror/bindings", MirrorBindingViewSet, basename="mirror-bindings")
+router.register(r"mirror/pendings", MirrorPendingViewSet, basename="mirror-pendings")
+router.register(r"mirror/logs",     MirrorLogViewSet,     basename="mirror-logs")
 
 urlpatterns = [
     # Auth
@@ -65,6 +79,7 @@ urlpatterns = [
     path("products/<int:pk>/", get_product_detail_controller, name="product_detail"),
     path("products/<int:id>/update-sync/", ProductUpdateSyncByIdAPIView.as_view(), name="product-update-sync-by-id"),
     path("products/update-sync/", ProductUpdateSyncAPIView.as_view(), name="product-update-sync"),
+
     path("reference-products/<str:sku>/", get_reference_by_sku),
 
     # Scraping
@@ -86,8 +101,10 @@ urlpatterns = [
     path("sites/", SiteListCreateAPIView.as_view(), name="site_list_create"),
     path("sites/<int:pk>/", SiteRetrieveUpdateDestroyAPIView.as_view(), name="site_rud"),
 
-    # Partner inventory (router + extra search endpoints)
+    # Routers (DRF)
     path("", include(router.urls)),
+
+    # Extra search endpoints
     path("reference-search/", ReferenceSearchView.as_view(), name="reference-search"),
     path("reference-search/ids/", ReferenceSearchIdsView.as_view(), name="reference-search-ids"),
 ]

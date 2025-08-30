@@ -1,4 +1,5 @@
 // -*- coding: utf-8 -*-
+// src/components/partner-inventory/ManageItemsTab.jsx
 import React, {
   useEffect,
   useRef,
@@ -23,6 +24,7 @@ import {
   Edit,
   Save,
   Trash2,
+  RefreshCw,
 } from "lucide-react";
 import DatePicker from "react-multi-date-picker";
 import persian from "react-date-object/calendars/persian";
@@ -304,17 +306,14 @@ export default function ManageItemsTab({ list, isAdminRole }) {
   // =========================
   // ✅ Apply Company (Optimistic)
   // =========================
-
-  // کمک‌متد: محاسبه قیمت فروش بر اساس درصد تخفیف فعلی
   const computeSaleByDiscount = (regular, discountPercent) => {
     const reg = asInt(regular ?? 0, 0);
     const dp = asInt(discountPercent ?? 0, 0);
     if (!reg) return null;
-    if (!dp) return null; // اگر تخفیف صفر باشد، sale را خالی می‌گذاریم
+    if (!dp) return null;
     return Math.max(0, Math.round(reg * (1 - dp / 100)));
   };
 
-  // queryKey فعلی لیست برای setQueryData
   const currentQueryKey = useMemo(
     () => [
       "manage-items",
@@ -354,7 +353,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
       await queryClient.cancelQueries({ queryKey: currentQueryKey });
       const previous = queryClient.getQueryData(currentQueryKey);
 
-      // Optimistic: کش لیست را آپدیت کن
+      // Optimistic update
       queryClient.setQueryData(currentQueryKey, (old) => {
         if (!old) return old;
         const hasResults = Array.isArray(old.results);
@@ -364,10 +363,7 @@ export default function ManageItemsTab({ list, isAdminRole }) {
         const mapped = listArr.map((r) => {
           if (r.id !== rowId) return r;
           const newRegular = asInt(r.company_regular ?? 0, 0);
-          const newSale = computeSaleByDiscount(
-            newRegular,
-            r.discount_percent
-          );
+          const newSale = computeSaleByDiscount(newRegular, r.discount_percent);
           return {
             ...r,
             regular_price: newRegular,
@@ -378,7 +374,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
         return hasResults ? { ...old, results: mapped } : mapped;
       });
 
-      // اگر در حالت ویرایش هستیم، editRows را هم آپدیت کن
       if (isEditing) {
         setEditRows((prev) => {
           const curr = prev[rowId] ?? items.find((x) => x.id === rowId);
@@ -529,6 +524,35 @@ export default function ManageItemsTab({ list, isAdminRole }) {
       dmaxDefault
     ),
   ];
+
+  const mirrorOneClick = useMutation({
+    mutationFn: async (row) => {
+      if (!row?.reference?.id || !list?.id) {
+        const e = new Error("reference_id یا list_id نامعتبر است");
+        e.status = 400;
+        throw e;
+      }
+      // 1) تلاش برای bind به لیست فعلی (list.id)
+      try {
+        await axios.post(`/mirror/bindings/bind/`, {
+          reference_id: Number(row.reference.id),
+          source_list_id: Number(list.id),
+          force: false,
+        });
+      } catch (e) {
+        // اگر قبلاً متصل بوده، بعضی کدهای خطای رایج را نادیده بگیر
+        const code = e?.response?.status;
+        if (![400, 409, 422].includes(code)) throw e;
+      }
+      // 2) apply-mirror
+      await axios.post(`/partner-items/${row.id}/apply-mirror/`);
+    },
+    onSuccess: async () => {
+      ok("میرور انجام شد (اتصال + اعمال)");
+      await refetchItems();
+    },
+    onError: err,
+  });
 
   // ---------- RENDER ----------
   return (
@@ -966,6 +990,21 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                       شرکت
                     </button>
 
+                    {/* ✅ دکمه میرور (bind + apply) */}
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-info"
+                      onClick={() => mirrorOneClick.mutate(row)}
+                      disabled={mirrorOneClick.isPending}
+                      title="میرور (اتصال + اعمال)"
+                    >
+                      <RefreshCw
+                        className={`w-4 h-4 ${
+                          mirrorOneClick.isPending ? "animate-spin" : ""
+                        }`}
+                      />
+                    </button>
+
                     {/* حذف */}
                     <button
                       type="button"
@@ -1239,7 +1278,6 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                             calendar={persian}
                             locale={persian_fa}
                             calendarPosition="bottom-right"
-                            inputClassName="input input-bordered input-xs w-32"
                             inputClass="input input-bordered input-xs w-32"
                             format="YYYY/MM/DD"
                             containerClassName="inline-block"
@@ -1310,6 +1348,21 @@ export default function ManageItemsTab({ list, isAdminRole }) {
                           title="خواندن از لیست شرکت"
                         >
                           شرکت
+                        </button>
+
+                        {/* ✅ دکمه میرور (bind + apply) */}
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-info"
+                          onClick={() => mirrorOneClick.mutate(row)}
+                          disabled={mirrorOneClick.isPending}
+                          title="میرور (اتصال + اعمال)"
+                        >
+                          <RefreshCw
+                            className={`w-4 h-4 ${
+                              mirrorOneClick.isPending ? "animate-spin" : ""
+                            }`}
+                          />
                         </button>
 
                         <button

@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 import logging
 from decimal import Decimal
 from django.db import transaction
@@ -14,6 +15,7 @@ from webscrape.models import (
     PartnerInventoryList,
     PartnerInventoryItem,
     ReferenceProduct,
+    MirrorBinding,  # 👈 برای apply-mirror
 )
 from webscrape.serializers.partner_inventory_serializer import (
     PartnerInventoryListSerializer,
@@ -22,7 +24,9 @@ from webscrape.serializers.partner_inventory_serializer import (
 from webscrape.permissions import IsOwnerOrAdmin
 from webscrape.services.partner_inventory_service import apply_company_price
 
-# تنظیم لاگ
+# 👇👇👇 اضافه: تسک سلری برای دتکت میرور
+from webscrape.tasks.mirror_tasks import detect_partner_update_task
+
 logger = logging.getLogger(__name__)
 
 # ---------- helpers ----------
@@ -41,6 +45,15 @@ def _bool_yn(v: str | None):
     if v in ("0", "false", "no", "n", "off"):
         return False
     return None
+
+def _enqueue_mirror_detect(item_id: int, gate_on_pending: bool = True):
+    """
+    صف‌کردن امنِ تسک میرور. اگر تسک throw کند، خود سلری retry می‌کند.
+    """
+    try:
+        detect_partner_update_task.delay(item_id, gate_on_pending=gate_on_pending)
+    except Exception:
+        logger.exception("Failed to enqueue mirror detect for PartnerInventoryItem id=%s", item_id)
 
 # ---------- PartnerInventoryList ----------
 class PartnerInventoryListViewSet(viewsets.ModelViewSet):
@@ -66,7 +79,6 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         owner_id = self.request.data.get("owner_id")
         if role in ("admin", "superadmin") and owner_id:
             from django.contrib.auth import get_user_model
-
             U = get_user_model()
             owner = U.objects.get(id=owner_id)
         serializer.save(owner=owner)
@@ -208,6 +220,10 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
                 item.valid_until = valid_until
                 item.note = note
                 item.save()
+
+                # 👇 بعد از هر ذخیره، دتکت میرور را صف کن
+                _enqueue_mirror_detect(item.id, gate_on_pending=True)
+
                 created += 1 if is_new else 0
                 updated += 0 if is_new else 1
 
@@ -231,7 +247,7 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
 
         # ---- ALIASES mapping from frontend ----
         qp = self.request.query_params
-        logger.debug(f"Query params: {qp}") # 👈 لاگ برای دیباگ
+        logger.debug(f"Query params: {qp}")  # 👈 لاگ برای دیباگ
 
         # search: sm -> search
         search = (qp.get("search") or qp.get("sm") or "").strip()
@@ -259,7 +275,7 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(_cmp__gt=0)
             else:
                 qs = qs.filter(_cmp__lte=0)
-                
+
         # enabled yes/no : en alias?
         enabled_yn = _bool_yn(qp.get("enabled") or qp.get("en"))
         if enabled_yn is not None:
@@ -300,11 +316,9 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
 
         # multi-column ordering: "ordering" OR (ord, dir)
         ordering = (qp.get("ordering") or "").strip()
-        logger.debug(f"Ordering requested: {ordering}, ord: {qp.get('ord')}, dir: {qp.get('dir')}") # 👈 لاگ برای دیباگ
+        logger.debug(f"Ordering requested: {ordering}, ord: {qp.get('ord')}, dir: {qp.get('dir')}")  # 👈
         if not ordering:
-            ord_key = (
-                qp.get("ord") or ""
-            ).strip()
+            ord_key = (qp.get("ord") or "").strip()
             dir_key = (qp.get("dir") or "").strip().lower()
             if ord_key:
                 ordering = f"-{ord_key}" if dir_key == "desc" else ord_key
@@ -332,20 +346,30 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
                 key = part[1:] if desc else part
                 fld = mapping.get(key, None)
                 if not fld:
-                    logger.warning(f"Invalid ordering key: {key}") # 👈 لاگ برای کلید نامعتبر
+                    logger.warning(f"Invalid ordering key: {key}")
                     continue
                 fields.append(("-" if desc else "") + fld)
             if fields:
                 qs = qs.order_by(*fields)
-                logger.debug(f"Applied ordering: {fields}") # 👈 لاگ برای سورت اعمال‌شده
+                logger.debug(f"Applied ordering: {fields}")
             else:
                 qs = qs.order_by("reference__name")
-                logger.debug("Fallback to default ordering: reference__name") # 👈 لاگ برای فال‌بک
+                logger.debug("Fallback to default ordering: reference__name")
         else:
             qs = qs.order_by("reference__name")
-            logger.debug("No ordering specified, using default: reference__name") # 👈 لاگ برای پیش‌فرض
+            logger.debug("No ordering specified, using default: reference__name")
 
         return qs
+
+    # 👇 اضافه: بعد از آپدیت، تسک میرور را صف می‌کنیم
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        _enqueue_mirror_detect(instance.id, gate_on_pending=True)
+
+    # 👇 اضافه: بعد از ایجاد، تسک میرور را صف می‌کنیم
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        _enqueue_mirror_detect(instance.id, gate_on_pending=True)
 
     def create(self, request, *args, **kwargs):
         user = request.user
@@ -387,6 +411,9 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
                 setattr(item, fld, request.data.get(fld))
         item.save()
 
+        # 👇 بعد از create هم صف کن
+        _enqueue_mirror_detect(item.id, gate_on_pending=True)
+
         ser = self.get_serializer(item)
         return Response(
             ser.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
@@ -401,6 +428,10 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         except Exception:
             discount = None
         updated = apply_company_price(item, discount)
+
+        # 👇 چون قیمت عوض شده، میرور رو هم خبر کن
+        _enqueue_mirror_detect(updated.id, gate_on_pending=True)
+
         return Response(self.get_serializer(updated).data)
 
     @action(detail=False, methods=["post"], url_path="bulk-from-company-price")
@@ -416,8 +447,10 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
             qs = qs.filter(list_id=list_id)
         cnt = 0
         for item in qs:
-            apply_company_price(item, discount)
+            updated = apply_company_price(item, discount)
             cnt += 1
+            # 👇 برای هر آیتمِ بروزشده، دتکت میرور را صف کن
+            _enqueue_mirror_detect(updated.id, gate_on_pending=True)
         return Response({"updated": cnt})
 
     @action(detail=False, methods=["post"], url_path="bulk-action")
@@ -439,11 +472,16 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         if action_name in ("set_available_true", "set_available_false"):
             val = action_name == "set_available_true"
             updated = qs.update(is_available=val)
+            # 👇 بعد از تغییر موجودی‌ها، می‌تونی برای هر id تسک بندازی (اگر لازم داری)
+            for iid in qs.values_list("id", flat=True):
+                _enqueue_mirror_detect(iid, gate_on_pending=True)
             return Response({"updated": updated})
 
         if action_name in ("set_enabled_true", "set_enabled_false"):
             val = action_name == "set_enabled_true"
             updated = qs.update(enabled=val)
+            for iid in qs.values_list("id", flat=True):
+                _enqueue_mirror_detect(iid, gate_on_pending=True)
             return Response({"updated": updated})
 
         if action_name == "apply_company":
@@ -455,11 +493,85 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
                 dp = None
             cnt = 0
             for item in qs:
-                apply_company_price(item, dp)
+                updated = apply_company_price(item, dp)
                 cnt += 1
+                _enqueue_mirror_detect(updated.id, gate_on_pending=True)
             return Response({"updated": cnt})
 
         raise ValidationError({"detail": "action نامعتبر است."})
+
+    # 👇👇👇 اکشن: خواندن از میرور + صفر کردن موجودی
+    @action(detail=True, methods=["post"], url_path="apply-mirror")
+    def apply_mirror(self, request, pk=None):
+        """
+        از آیتم متناظر در لیست همکار (binding) فقط:
+        - regular_price, sale_price, discount_percent, is_available
+        را اعمال می‌کنیم. سپس موجودی خودمان صفر می‌شود تا ادمین تایید کند.
+        """
+        item: PartnerInventoryItem = self.get_object()
+
+        # فقط مالک یا ادمین
+        role = getattr(request.user, "role", None)
+        is_admin = role in ("admin", "superadmin")
+        if not (is_admin or item.list.owner_id == request.user.id):
+            raise PermissionDenied("دسترسی ندارید.")
+
+        # بایند باید وجود داشته باشد
+        try:
+            binding: MirrorBinding = MirrorBinding.objects.select_related("source_list").get(
+                reference=item.reference
+            )
+        except MirrorBinding.DoesNotExist:
+            return Response({"detail": "برای این رفرنس بایندی ثبت نشده است."},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        if not binding.enabled or binding.paused:
+            return Response({"detail": "بایند غیرفعال/متوقف است."},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # آیتم متناظر در لیست همکار
+        try:
+            src: PartnerInventoryItem = PartnerInventoryItem.objects.select_related("list", "reference").get(
+                list=binding.source_list, reference=item.reference
+            )
+        except PartnerInventoryItem.DoesNotExist:
+            return Response({"detail": "آیتم متناظر در لیست همکار یافت نشد."},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        # --- فقط قیمت‌ها و وضعیت موجود ---
+        item.regular_price    = src.regular_price
+        item.sale_price       = src.sale_price
+        item.discount_percent = src.discount_percent
+        item.is_available     = src.is_available
+
+        update_fields = ["regular_price", "sale_price", "discount_percent", "is_available"]
+
+        # --- موجودی خودمان را صفر کن ---
+        inventory_field_candidates = ["stock_qty", "quantity", "inventory", "stock", "stock_quantity"]
+        zeroed = False
+        for fname in inventory_field_candidates:
+            if hasattr(item, fname):
+                setattr(item, fname, 0)
+                update_fields.append(fname)
+                zeroed = True
+                break
+
+        # --- اگر فلگ بررسی ادمین داری، ست کن (اختیاری) ---
+        for flag_name in ["awaiting_admin_review", "needs_admin_review", "pending_inventory_approval"]:
+            if hasattr(item, flag_name):
+                setattr(item, flag_name, True)
+                update_fields.append(flag_name)
+                break
+
+        item.save(update_fields=update_fields)
+
+        # 👇 بعد از اعمال مستقیم، باز هم دتکت میرور را صف می‌کنیم تا پندینگ/گیت در سیستم مرکزی رفرش شود
+        _enqueue_mirror_detect(item.id, gate_on_pending=True)
+
+        data = PartnerInventoryItemSerializer(item).data
+        data["_note"] = "قیمت‌ها از میرور اعمال شد و موجودی صفر گردید تا ادمین تایید کند." if zeroed \
+                        else "قیمت‌ها از میرور اعمال شد. (فیلد استاندارد موجودی برای صفر کردن یافت نشد.)"
+        return Response(data, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["get"], url_path="stats")
     def stats(self, request):

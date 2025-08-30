@@ -1,4 +1,3 @@
-// -*- coding: utf-8 -*-
 import React from "react";
 import { Search } from "lucide-react";
 
