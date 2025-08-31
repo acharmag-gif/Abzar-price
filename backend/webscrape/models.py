@@ -473,7 +473,7 @@ class MirrorPendingChange(models.Model):
         PartnerInventoryList, on_delete=models.PROTECT, related_name="+"
     )
 
-    # اسنپ‌شات از آیتم همکار
+    # اسنپ‌شات از آیتم همکار (مقادیر «to»)
     regular_price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
     sale_price = models.DecimalField(max_digits=20, decimal_places=0, null=True, blank=True)
     discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
@@ -498,6 +498,55 @@ class MirrorPendingChange(models.Model):
 
     def __str__(self):
         return f"MirrorPending<{self.reference_id} {self.status}>"
+
+    # ---------- سازگاری: diff به‌شکل property ----------
+    def _last_seen_map(self):
+        """
+        from-values را (اگر Binding موجود بود) از last_seen_* می‌خواند.
+        نبود هم اشکال ندارد.
+        """
+        try:
+            b = self.reference.mirror_binding
+        except Exception:
+            b = None
+        return {
+            "regular_price": getattr(b, "last_seen_regular", None),
+            "sale_price": getattr(b, "last_seen_sale", None),
+            "discount_percent": getattr(b, "last_seen_discount", None),
+            "price": getattr(b, "last_seen_price", None),
+            "is_available": getattr(b, "last_seen_available", None),
+        }
+
+    @property
+    def diff(self) -> dict:
+        """
+        خروجی به فرم:
+        {"regular_price": {"from": X, "to": Y}, ...}
+        «to» از فیلدهای خود پندینگ خوانده می‌شود.
+        """
+        frm = self._last_seen_map()
+        out = {}
+        for k in ("regular_price", "sale_price", "discount_percent", "price", "is_available"):
+            if hasattr(self, k):
+                to_val = getattr(self, k)
+                # اگر مقدار to تعیین نشده، داخل diff نیاور
+                if to_val is not None:
+                    out[k] = {"from": frm.get(k), "to": to_val}
+        return out
+
+    @diff.setter
+    def diff(self, value):
+        """
+        ست‌کردن dict روی .diff باعث می‌شود «to» روی فیلدهای پندینگ بنشیند.
+        """
+        if not isinstance(value, dict):
+            return
+        for k in ("regular_price", "sale_price", "discount_percent", "price", "is_available"):
+            if k in value:
+                v = value[k]
+                if isinstance(v, dict):
+                    v = v.get("to", None)
+                setattr(self, k, v)
 
 class MirrorChangeLog(models.Model):
     """

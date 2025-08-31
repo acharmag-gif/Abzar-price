@@ -3,8 +3,6 @@ import React from "react";
 import { useAuth, useRole } from "../contexts/AuthContext";
 import AdminSummary from "../components/dashboard/AdminSummary";
 import VendorSummary from "../components/dashboard/VendorSummary";
-import RecentLists from "../components/dashboard/blocks/RecentLists";
-import QuickActions from "../components/dashboard/blocks/QuickActions";
 
 export default function Dashboard() {
   const { loading, user } = useAuth();
@@ -25,9 +23,6 @@ export default function Dashboard() {
       </div>
 
       {isAdmin ? <AdminSummary /> : <VendorSummary />}
-
-      <RecentLists isAdmin={isAdmin} />
-      <QuickActions isAdmin={isAdmin} />
     </div>
   );
 }

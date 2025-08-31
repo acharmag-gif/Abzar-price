@@ -1,289 +1,314 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
-import hashlib
-from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
+
+from typing import Optional, Tuple
 from django.db import transaction
+from django.core.cache import caches
 from django.utils import timezone
+from django.contrib.auth import get_user_model
+from rest_framework.exceptions import APIException
 
 from webscrape.models import (
-    ReferenceProduct, Product,
-    PartnerInventoryList, PartnerInventoryItem,
-    MirrorBinding, MirrorPendingChange, MirrorChangeLog,
+    MirrorBinding,
+    MirrorPendingChange,
+    MirrorChangeLog,
+    PartnerInventoryItem,
+    ReferenceProduct,
 )
 
-# ----------------- helpers -----------------
-def D(v):
-    if v is None or v == "":
-        return None
-    try:
-        return Decimal(v).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-    except (InvalidOperation, TypeError, ValueError):
-        return None
+from webscrape.adapters.wp_adapter import (
+    wp_update_stock,
+    wp_update_price_and_stock,
+)
 
-def clamp_dp(dp: Decimal | None):
-    if dp is None: return Decimal("0")
-    if dp < 0: return Decimal("0")
-    if dp > 100: return Decimal("100")
-    return Decimal(dp).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+User = get_user_model()
 
-def sale_from_dp(regular: Decimal | None, dp: Decimal | None):
-    if regular is None or regular <= 0: return None
-    dp = clamp_dp(dp)
-    if dp == 0: return None
-    s = (regular * (Decimal(100) - dp) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-    return max(Decimal(0), s)
+# ====== کش/قفل برای کنترل ناموجود کردن ======
+_cache = caches["default"]
+STOCK_LOCK_TTL = 60 * 10  # 10 دقیقه
 
-def dp_from_sale(regular: Decimal | None, sale: Decimal | None):
-    if regular is None or regular <= 0 or sale is None: return Decimal("0")
-    if sale >= regular: return Decimal("0")
-    dp = (Decimal(100) - (sale * Decimal(100) / regular)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-    if dp < 0: dp = Decimal("0")
-    if dp > 100: dp = Decimal("100")
-    return dp
+def _has_open_pending(reference_id: int) -> bool:
+    return MirrorPendingChange.objects.filter(reference_id=reference_id, status="pending").exists()
 
-def make_hash(reference_id: int, regular, discount, sale, is_available) -> str:
-    parts = [
-        str(reference_id),
-        str(regular if regular is not None else ""),
-        str(discount if discount is not None else ""),
-        str(sale if sale is not None else ""),
-        "1" if is_available else "0",
-    ]
-    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+def _stock_lock_key(reference_id: int) -> str:
+    return f"mirror:stocklock:{reference_id}"
 
-def _log(ref: ReferenceProduct, action: str, source_list: PartnerInventoryList | None = None,
-         actor=None, before=None, after=None):
-    MirrorChangeLog.objects.create(
-        reference=ref,
-        source_list=source_list,
-        action=action,
-        actor=actor,
-        before_regular=(before or {}).get("regular"),
-        before_sale=(before or {}).get("sale"),
-        before_discount=(before or {}).get("discount"),
-        before_price=(before or {}).get("price"),
-        before_available=(before or {}).get("available"),
-        after_regular=(after or {}).get("regular"),
-        after_sale=(after or {}).get("sale"),
-        after_discount=(after or {}).get("discount"),
-        after_price=(after or {}).get("price"),
-        after_available=(after or {}).get("available"),
+def _release_stock_lock(reference_id: int) -> None:
+    _cache.delete(_stock_lock_key(reference_id))
+
+def _set_out_of_stock_once(reference_id: int) -> None:
+    if _cache.add(_stock_lock_key(reference_id), "1", timeout=STOCK_LOCK_TTL):
+        transaction.on_commit(lambda: wp_update_stock(reference_id=reference_id, in_stock=False))
+
+def _restore_instock(reference_id: int) -> None:
+    def _do():
+        if not _has_open_pending(reference_id):
+            wp_update_stock(reference_id=reference_id, in_stock=True)
+        _release_stock_lock(reference_id)
+    transaction.on_commit(_do)
+
+# ====== ابزارهای سازگاری ======
+
+class Conflict(APIException):
+    status_code = 409
+    default_detail = "Conflict"
+
+def _create_changelog(
+    *,
+    action: str,
+    reference_id: int,
+    actor: Optional[User],
+    source_list_id: Optional[int] = None,
+    before: dict | None = None,
+    after: dict | None = None,
+) -> None:
+    payload = {
+        "action": action,
+        "reference_id": int(reference_id),
+    }
+    if source_list_id is not None:
+        payload["source_list_id"] = int(source_list_id)
+    if actor is not None:
+        payload["actor"] = actor
+
+    # فیلدهای قبل/بعد اختیاری
+    before = before or {}
+    after = after or {}
+    mapping = dict(
+        before_regular="before_regular",
+        before_sale="before_sale",
+        before_discount="before_discount",
+        before_price="before_price",
+        before_available="before_available",
+        after_regular="after_regular",
+        after_sale="after_sale",
+        after_discount="after_discount",
+        after_price="after_price",
+        after_available="after_available",
     )
+    for k, fld in mapping.items():
+        if k in before:
+            payload[fld] = before[k]
+        if k in after:
+            payload[fld] = after[k]
 
-# ----------------- core ops -----------------
+    MirrorChangeLog.objects.create(**payload)
 
-@transaction.atomic
-def bind_reference(*, reference_id: int, source_list_id: int, force: bool = False, actor=None):
-    """
-    بایند کردن یک لیست همکار به مرجع. اگر آیتمی برای این مرجع در آن لیست باشد،
-    Reference اصلی (main_product) همسو می‌شود و اسنپ‌شات بایند به‌روزرسانی می‌گردد.
-    """
-    ref = ReferenceProduct.objects.select_for_update().get(id=reference_id)
-    sl  = PartnerInventoryList.objects.get(id=source_list_id)
+# ====== منطق بایند ======
 
-    binding, created = MirrorBinding.objects.select_for_update().get_or_create(
-        reference=ref, defaults=dict(source_list=sl)
-    )
-    if not created and binding.source_list_id != sl.id:
-        if not force:
-            from rest_framework.exceptions import ValidationError
-            raise ValidationError("برای این مرجع قبلاً بایند شده. برای جایگزینی force بده.")
-        binding.source_list = sl
-
-    pitem = (PartnerInventoryItem.objects
-             .filter(list=sl, reference=ref)
-             .order_by("-updated_at", "-id")
-             .first())
-
-    before = dict(
-        regular=binding.last_seen_regular,
-        sale=binding.last_seen_sale,
-        discount=binding.last_seen_discount,
-        price=binding.last_seen_price,
-        available=binding.last_seen_available,
-    )
-
-    if pitem:
-        new_regular = D(pitem.regular_price) or Decimal("0")
-        new_dp      = clamp_dp(D(pitem.discount_percent))
-        new_sale    = D(pitem.sale_price)
-        if new_sale is None:
-            new_sale = sale_from_dp(new_regular, new_dp)
-        new_price   = new_sale if (new_sale is not None and new_sale < new_regular) else new_regular
-        new_avail   = bool(pitem.is_available)
-
-        mp: Product | None = getattr(ref, "main_product", None)
-        if mp:
-            mp.regular_price = new_regular
-            mp.sale_price    = new_sale
-            mp.discount_percent = new_dp
-            mp.stock_status  = "instock" if new_avail else "outofstock"
-            mp.stock_quantity = 0 if not new_avail else max(mp.stock_quantity or 0, 1)
-            mp.save()
-
-        binding.last_seen_regular   = new_regular
-        binding.last_seen_sale      = new_sale
-        binding.last_seen_discount  = new_dp
-        binding.last_seen_price     = new_price
-        binding.last_seen_available = new_avail
-        binding.last_seen_hash      = make_hash(ref.id, new_regular, new_dp, new_sale, new_avail)
-        binding.enabled = True
-        binding.paused  = False
-        binding.save()
-
-        _log(ref, "switch_source" if not created else "detect", sl, actor, before=before, after=dict(
-            regular=new_regular, sale=new_sale, discount=new_dp, price=new_price, available=new_avail
-        ))
-    else:
-        binding.enabled = True
-        binding.paused  = False
-        binding.save()
-        _log(ref, "switch_source" if not created else "detect", sl, actor, before=before, after=None)
-
-    return binding
-
-
-@transaction.atomic
-def detect_partner_update(*, partner_item_id: int, gate_on_pending: bool = True):
-    """
-    از Celery صدا زده می‌شود: بررسی آیتم همکار → اگر به بایند فعال تعلق دارد و با اسنپ‌شات فرق دارد:
-    - MirrorPendingChange را ایجاد/آپدیت می‌کنیم
-    - Gate: محصول مرجع (main_product) موقتاً ناموجود می‌شود تا تأیید ادمین
-    """
-    p = (PartnerInventoryItem.objects
-         .select_related("list", "reference")
-         .select_for_update()
-         .get(id=partner_item_id))
-    ref = p.reference
-
-    try:
-        binding = MirrorBinding.objects.select_for_update().get(reference=ref, enabled=True)
-    except MirrorBinding.DoesNotExist:
-        return None
-
-    if binding.paused or binding.source_list_id != p.list_id:
-        return None
-
-    reg = D(p.regular_price) or Decimal("0")
-    dp  = clamp_dp(D(p.discount_percent))
-    sp  = D(p.sale_price)
-    if sp is None:
-        sp = sale_from_dp(reg, dp)
-    fp  = sp if (sp is not None and sp < reg) else reg
-    av  = bool(p.is_available)
-
-    new_hash = make_hash(ref.id, reg, dp, sp, av)
-    if new_hash == binding.last_seen_hash:
-        return None  # تغییری نسبت به آخرین وضعیت تایید‌شده نیست
-
-    # OneToOne: pending را بساز/آپدیت کن
-    pending, created = MirrorPendingChange.objects.get_or_create(
-        reference=ref,
-        defaults=dict(
-            source_list=binding.source_list,
-            regular_price=reg, sale_price=sp, discount_percent=dp, price=fp,
-            is_available=av, status="pending"
+def bind_reference(reference_id: int, source_list_id: int, force: bool = False, actor: Optional[User] = None) -> MirrorBinding:
+    with transaction.atomic():
+        b, created = MirrorBinding.objects.select_for_update().get_or_create(
+            reference_id=reference_id,
+            defaults={"source_list_id": source_list_id, "enabled": True, "paused": False},
         )
-    )
-    if not created:
-        pending.source_list = binding.source_list
-        pending.regular_price = reg
-        pending.sale_price = sp
-        pending.discount_percent = dp
-        pending.price = fp
-        pending.is_available = av
+        if created:
+            pass
+        else:
+            if b.source_list_id != source_list_id:
+                if not force:
+                    raise Conflict("Mirror source is another list; set force=true to switch")
+                b.source_list_id = source_list_id
+                b.enabled = True
+                b.paused = False
+                b.save(update_fields=["source_list_id", "enabled", "paused"])
+            else:
+                if not b.enabled or b.paused:
+                    b.enabled = True
+                    b.paused = False
+                    b.save(update_fields=["enabled", "paused"])
+
+        _create_changelog(
+            action="switch_source" if not created else "detect",
+            reference_id=reference_id,
+            actor=actor,
+            source_list_id=b.source_list_id,
+        )
+        return b
+
+# ====== تشخیص تغییر ======
+
+def _binding_diff(binding: MirrorBinding, pitem: PartnerInventoryItem) -> Tuple[bool, dict]:
+    """
+    اختلاف بین آخرین اسنپ‌شات بایند و وضعیت فعلی آیتم همکار.
+    """
+    diff, changed = {}, False
+    pairs = [
+        ("regular_price", "last_seen_regular"),
+        ("sale_price", "last_seen_sale"),
+        ("discount_percent", "last_seen_discount"),
+        ("price", "last_seen_price"),
+        ("is_available", "last_seen_available"),
+    ]
+    for item_field, snap_field in pairs:
+        src_val = getattr(pitem, item_field, None)
+        ref_val = getattr(binding, snap_field, None)
+        if src_val != ref_val:
+            diff[item_field] = {"from": ref_val, "to": src_val}
+            changed = True
+    return changed, diff
+
+
+def upsert_pending_from_partner_update(reference_id: int, pitem: PartnerInventoryItem, gate_on_pending: bool = True) -> Optional[MirrorPendingChange]:
+    binding = (MirrorBinding.objects
+               .select_related("reference", "source_list")
+               .filter(reference_id=reference_id, source_list_id=pitem.list_id, enabled=True, paused=False)
+               .first())
+    if not binding:
+        return None
+
+    changed, diff = _binding_diff(binding, pitem)
+    if not changed:
+        return None
+
+    with transaction.atomic():
+        # چون OneToOne هست، یا می‌سازیم یا همان را آپدیت می‌کنیم
+        pending, created = MirrorPendingChange.objects.select_for_update().get_or_create(
+            reference_id=reference_id,
+            defaults=dict(
+                source_list_id=pitem.list_id,
+                status="pending",
+            ),
+        )
+        # ست‌کردن «to»‌ها روی فیلدهای پندینگ
+        pending.diff = diff  # ← property روی مدل
+        pending.source_list_id = pitem.list_id
         pending.status = "pending"
-        pending.detected_at = timezone.now()
+        pending.expires_at = pending.expires_at or (timezone.now() + timezone.timedelta(days=7))
         pending.save()
 
-    _log(ref, "detect", binding.source_list, None,
-         before=dict(
-             regular=binding.last_seen_regular, sale=binding.last_seen_sale,
-             discount=binding.last_seen_discount, price=binding.last_seen_price,
-             available=binding.last_seen_available
-         ),
-         after=dict(regular=reg, sale=sp, discount=dp, price=fp, available=av)
-    )
+        # موجودی مرجع را موقتاً out-of-stock کن
+        _set_out_of_stock_once(reference_id)
 
-    # Gate → ناموجود کردن محصول اصلی
-    if gate_on_pending:
-        mp: Product | None = getattr(ref, "main_product", None)
-        if mp:
-            mp.stock_status = "outofstock"
-            mp.stock_quantity = 0
-            mp.save()
-        _log(ref, "pause", binding.source_list)
-
-    return pending
-
-
-@transaction.atomic
-def approve_pending(*, reference_id: int, actor):
-    ref = ReferenceProduct.objects.select_for_update().get(id=reference_id)
-    binding = MirrorBinding.objects.select_for_update().get(reference=ref, enabled=True)
-    pending = MirrorPendingChange.objects.select_for_update().get(reference=ref)
-
-    before = dict(
-        regular=binding.last_seen_regular, sale=binding.last_seen_sale,
-        discount=binding.last_seen_discount, price=binding.last_seen_price,
-        available=binding.last_seen_available,
-    )
-
-    # به‌روزرسانی اسنپ‌شات بایند
-    binding.last_seen_regular   = pending.regular_price
-    binding.last_seen_sale      = pending.sale_price
-    binding.last_seen_discount  = pending.discount_percent
-    binding.last_seen_price     = pending.price
-    binding.last_seen_available = pending.is_available
-    binding.last_seen_hash      = make_hash(ref.id, pending.regular_price, pending.discount_percent,
-                                           pending.sale_price, pending.is_available)
-    binding.save()
-
-    # همسوسازی محصول اصلی
-    mp: Product | None = getattr(ref, "main_product", None)
-    if mp:
-        mp.regular_price = D(pending.regular_price) or Decimal("0")
-        mp.sale_price    = D(pending.sale_price)
-        mp.discount_percent = D(pending.discount_percent) or Decimal("0")
-        mp.stock_status  = "instock" if pending.is_available else "outofstock"
-        mp.stock_quantity = 0 if not pending.is_available else max(mp.stock_quantity or 0, 1)
-        mp.save()
-
-    # بستن پندینگ
-    pending.status = "approved"
-    pending.applied_at = timezone.now()
-    pending.decided_by = actor
-    pending.save()
-
-    _log(ref, "approve", binding.source_list, actor, before=before, after=dict(
-        regular=binding.last_seen_regular, sale=binding.last_seen_sale,
-        discount=binding.last_seen_discount, price=binding.last_seen_price,
-        available=binding.last_seen_available,
-    ))
-    _log(ref, "resume", binding.source_list, actor)
-
-    return True
+        # لاگ
+        _create_changelog(
+            action="detect",
+            reference_id=reference_id,
+            actor=None,
+            source_list_id=pitem.list_id,
+            before=dict(
+                before_regular=binding.last_seen_regular,
+                before_sale=binding.last_seen_sale,
+                before_discount=binding.last_seen_discount,
+                before_price=binding.last_seen_price,
+                before_available=binding.last_seen_available,
+            ),
+            after=dict(
+                after_regular=pending.regular_price,
+                after_sale=pending.sale_price,
+                after_discount=pending.discount_percent,
+                after_price=pending.price,
+                after_available=pending.is_available,
+            ),
+        )
+        return pending
 
 
-@transaction.atomic
-def reject_pending(*, reference_id: int, actor, note: str | None = None):
-    ref = ReferenceProduct.objects.select_for_update().get(id=reference_id)
-    binding = MirrorBinding.objects.select_for_update().get(reference=ref, enabled=True)
-    pending = MirrorPendingChange.objects.select_for_update().get(reference=ref)
+def detect_partner_update(partner_item_id: int, gate_on_pending: bool = True):
+    pitem = (PartnerInventoryItem.objects
+             .select_related("reference", "list")
+             .filter(pk=partner_item_id)
+             .first())
+    if not pitem or not pitem.reference_id:
+        return
+    upsert_pending_from_partner_update(reference_id=pitem.reference_id, pitem=pitem, gate_on_pending=gate_on_pending)
 
-    # Reference به همان last_seen باقی می‌ماند؛ Gate برداشته شود
-    mp: Product | None = getattr(ref, "main_product", None)
-    if mp:
-        mp.stock_status = "instock" if binding.last_seen_available else "outofstock"
-        mp.stock_quantity = 0 if not binding.last_seen_available else max(mp.stock_quantity or 0, 1)
-        mp.save()
+# ====== تأیید / رد ======
 
-    pending.status = "rejected"
-    pending.applied_at = timezone.now()
-    pending.decided_by = actor
-    pending.decided_note = note or ""
-    pending.save()
+def approve_pending(reference_id: int, actor: Optional[User] = None, note: Optional[str] = None):
+    with transaction.atomic():
+        pending = (MirrorPendingChange.objects
+                   .select_for_update()
+                   .filter(reference_id=reference_id, status="pending")
+                   .first())
+        if not pending:
+            return
 
-    _log(ref, "reject", binding.source_list, actor)
+        # binding برای from-values و بروزرسانی snapshot
+        binding = (MirrorBinding.objects
+                   .select_for_update()
+                   .filter(reference_id=reference_id)
+                   .first())
 
-    return True
+        # dict سازگار با .diff (from: snapshot, to: pending fields)
+        d = pending.diff  # property
+
+        # اعمال در ووکامرس/مرجع بیرونی
+        price_to = d.get("sale_price", {}).get("to")
+        regular_to = d.get("regular_price", {}).get("to")
+        wp_update_price_and_stock(
+            reference_id,
+            price=str(price_to) if price_to is not None else "",
+            regular=str(regular_to) if regular_to is not None else "",
+            stock=None,
+            in_stock=True,
+        )
+
+        # وضعیت پندینگ
+        pending.status = "approved"
+        pending.applied_at = timezone.now()
+        pending.decided_by = actor
+        pending.decided_note = note or pending.decided_note
+        pending.save(update_fields=["status", "applied_at", "decided_by", "decided_note"])
+
+        # snapshot بایند را به مقادیر «to» بروزرسانی کن
+        if binding:
+            binding.last_seen_regular = pending.regular_price
+            binding.last_seen_sale = pending.sale_price
+            binding.last_seen_discount = pending.discount_percent
+            binding.last_seen_price = pending.price
+            binding.last_seen_available = pending.is_available
+            binding.last_sync_at = timezone.now()
+            binding.save(update_fields=[
+                "last_seen_regular", "last_seen_sale", "last_seen_discount",
+                "last_seen_price", "last_seen_available", "last_sync_at"
+            ])
+
+        # لاگ
+        _create_changelog(
+            action="approve",
+            reference_id=reference_id,
+            actor=actor,
+            source_list_id=pending.source_list_id,
+            before=dict(
+                before_regular=(binding.last_seen_regular if binding else None),
+                before_sale=(binding.last_seen_sale if binding else None),
+                before_discount=(binding.last_seen_discount if binding else None),
+                before_price=(binding.last_seen_price if binding else None),
+                before_available=(binding.last_seen_available if binding else None),
+            ),
+            after=dict(
+                after_regular=pending.regular_price,
+                after_sale=pending.sale_price,
+                after_discount=pending.discount_percent,
+                after_price=pending.price,
+                after_available=pending.is_available,
+            ),
+        )
+
+    _restore_instock(reference_id)
+
+
+def reject_pending(reference_id: int, actor: Optional[User] = None, note: str = ""):
+    with transaction.atomic():
+        pending = (MirrorPendingChange.objects
+                   .select_for_update()
+                   .filter(reference_id=reference_id, status="pending")
+                   .first())
+        if not pending:
+            return
+
+        pending.status = "rejected"
+        pending.decided_by = actor
+        pending.decided_note = note or pending.decided_note
+        pending.save(update_fields=["status", "decided_by", "decided_note"])
+
+        _create_changelog(
+            action="reject",
+            reference_id=reference_id,
+            actor=actor,
+            source_list_id=pending.source_list_id,
+        )
+
+    # در حالت رد: موجودی را برنمی‌گردانیم؛ فقط لاک آزاد می‌شود.
+    _release_stock_lock(reference_id)
