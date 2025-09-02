@@ -1,269 +1,217 @@
 // -*- coding: utf-8 -*-
-// src/components/admin/modals/ApprovePendingModal.jsx
-import React from "react";
-import { X } from "lucide-react";
+// src/components/dashboard/admin/modals/ApprovePendingModal.jsx
+import React, { useEffect, useMemo, useState, useCallback } from "react";
+import { X, Percent, Tag } from "lucide-react";
+import { getDraft, setDraft, subscribeDraft } from "./pendingDraftStore";
+// مسیر زیر را با ساختار پروژه خودت هماهنگ کن:
+import InputField from "../../../microComponnet/InputField";
 
-/* ---------- local helpers (self-contained) ---------- */
-const nf = (n) => {
-  if (n == null || n === "") return "-";
-  const num = Number(n);
-  if (!Number.isFinite(num)) return String(n);
-  try { return num.toLocaleString("fa-IR"); }
-  catch { try { return num.toLocaleString("fa"); } catch { return num.toLocaleString(); } }
+/* ----------------------------- helpers ----------------------------- */
+const unformatPrice = (str) => str?.toString().replace(/[,٬]/g, "") || "";
+
+const toInt = (val) => {
+  const n = parseFloat(unformatPrice(val));
+  if (isNaN(n)) return 0;
+  return Math.round(n);
 };
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const q0 = (v) => (v == null || v === "") ? null : Math.round(Number(v));
 
-/** قیمت «قبلی» را از چند نام متداول برمی‌دارد */
-function pickPrevPrice(r){
-  const cands = [
-    r.price_from, r.final_price_from, r.old_price, r.prev_price,
-    r.previous_price, r.previous_final_price,
-    r.reference?.last_applied_price, r.reference?.final_price, r.reference?.price,
-  ];
-  for (const v of cands){
-    const n = Number(v);
-    if (Number.isFinite(n) && n >= 0) return n;
-  }
-  return null;
-}
-/** قیمت «کاندید جدید» (پندینگ/همکار) */
-function pickCandidateNewPrice(r){
-  const cands = [r.price, r.final_price, r.sale_price, r.regular_price];
-  for (const v of cands){
-    const n = Number(v);
-    if (Number.isFinite(n) && n >= 0) return n;
-  }
-  return null;
-}
+const clampPercent = (v) => {
+  const n = parseFloat(v);
+  if (isNaN(n) || n < 0) return 0;
+  if (n > 100) return 100;
+  return n;
+};
+
+const calcDiscountPercent = (regular, sale) => {
+  const reg = toInt(regular);
+  const sal = toInt(sale);
+  if (!reg || isNaN(reg) || isNaN(sal)) return "0";
+  const percent = ((reg - sal) / reg) * 100;
+  const s = percent.toFixed(2).replace(/\.00$/, "");
+  return isFinite(percent) ? s : "0";
+};
+
+/* ------------------------------------------------------------------- */
 
 export default function ApprovePendingModal({ row, onClose, onConfirm }) {
   if (!row) return null;
+  const pendingId = row.id ?? row.pk;
+  const refName = row?.reference?.name ?? "-";
 
-  const prev = pickPrevPrice(row); // برای نمایش در مودال دوم
-  const initRegular = q0(row?.regular_price) ?? q0(row?.price) ?? 0;
-  const partnerBase = q0(pickCandidateNewPrice(row)) ?? 0; // قیمت مبنا
-  const initAvail = typeof row?.is_available === "boolean" ? row.is_available : true;
+  const draftInit = useMemo(() => getDraft(pendingId), [pendingId]);
 
-  // حالت‌ها
-  const [manual, setManual] = React.useState(false);
-  const [regular, setRegular] = React.useState(initRegular || partnerBase);
-  const [discount, setDiscount] = React.useState(0);      // می‌تواند منفی باشد
-  const [sale, setSale] = React.useState(partnerBase);
-  const [inStock, setInStock] = React.useState(initAvail);
-  const [saving, setSaving] = React.useState(false);
+  const [regularPriceRaw, setRegularPriceRaw] = useState(
+    draftInit?.regular_price ?? (row.regular_price ?? "")
+  );
+  const [salePriceRaw, setSalePriceRaw] = useState(
+    draftInit?.sale_price ?? (row.sale_price ?? "")
+  );
+  const [discountPercent, setDiscountPercent] = useState(
+    draftInit?.discount_percent ?? (row.discount_percent ?? "0")
+  );
+  const [isAvailable, setIsAvailable] = useState(
+    (draftInit?.is_available ?? true) === false ? false : true
+  );
+  const [note, setNote] = useState(draftInit?.note ?? "");
 
-  // مودال تأیید ناموجود شدن
-  const [confirmOOSOpen, setConfirmOOSOpen] = React.useState(false);
+  // Sync live across modals
+  useEffect(() => {
+    return subscribeDraft(pendingId, (next) => {
+      if (!next) return;
+      if (Object.prototype.hasOwnProperty.call(next, "regular_price"))
+        setRegularPriceRaw(next.regular_price ?? "");
+      if (Object.prototype.hasOwnProperty.call(next, "sale_price"))
+        setSalePriceRaw(next.sale_price ?? "");
+      if (Object.prototype.hasOwnProperty.call(next, "discount_percent"))
+        setDiscountPercent(next.discount_percent ?? "0");
+      if (Object.prototype.hasOwnProperty.call(next, "is_available"))
+        setIsAvailable(next.is_available ?? true);
+      if (Object.prototype.hasOwnProperty.call(next, "note"))
+        setNote(next.note ?? "");
+    });
+  }, [pendingId]);
 
-  // همگام‌سازی درصد ↔ قیمت نهایی
-  const onChangeDiscount = (v) => {
-    const d = Number(v);
-    if (!Number.isFinite(d)) return;
-    setDiscount(d);
-    const r = Math.max(0, Number(regular) || 0);
-    const nextSale = Math.max(0, Math.round(r * (1 - d / 100)));
-    setSale(nextSale);
-  };
-  const onChangeSale = (v) => {
-    const s = Math.max(0, Math.round(Number(v) || 0));
-    setSale(s);
-    const r = Math.max(0, Number(regular) || 0);
-    if (r > 0) {
-      const d = ((r - s) / r) * 100; // می‌تواند منفی شود
-      setDiscount(Math.round(d * 100) / 100);
-    } else {
-      setDiscount(0);
+  /* -------------------------- handlers -------------------------- */
+
+  const handleRegularPriceChange = useCallback((e) => {
+    const val = e.target.value.replace(/[,٬]/g, "");
+    if (/^\d*$/.test(val)) {
+      setRegularPriceRaw(val);
+      setDraft(pendingId, { regular_price: val });
+
+      // اگر تخفیف داریم، sale را هم آپدیت کن
+      const dp = clampPercent(discountPercent);
+      const reg = toInt(val);
+      if (reg > 0) {
+        const newSale = String(Math.round(reg * (1 - dp / 100)));
+        setSalePriceRaw(newSale);
+        setDraft(pendingId, { sale_price: newSale });
+      }
     }
-  };
-  const onChangeRegular = (v) => {
-    const r = Math.max(0, Math.round(Number(v) || 0));
-    setRegular(r);
-    const nextSale = Math.max(0, Math.round(r * (1 - (Number(discount) || 0) / 100)));
-    setSale(nextSale);
-  };
+  }, [pendingId, discountPercent]);
 
-  const buildOverride = () => {
-    const rp = Math.max(0, Number(regular) || 0);
-    const sp = Math.max(0, Number(sale) || 0);
-    return {
-      manual_apply: true,
-      regular_price: rp,
-      discount_percent: Number(discount) || 0, // منفی مجاز
-      price: sp,
-      sale_price: sp,
-      in_stock: !!inStock,
+  const handleSalePriceChange = useCallback((e) => {
+    const val = e.target.value.replace(/[,٬]/g, "");
+    if (/^\d*$/.test(val)) {
+      setSalePriceRaw(val);
+      setDraft(pendingId, { sale_price: val });
+
+      // درصد تخفیف را از همخوانی reg/sale محاسبه کن
+      const newDp = calcDiscountPercent(regularPriceRaw, val || "0");
+      setDiscountPercent(newDp);
+      setDraft(pendingId, { discount_percent: newDp });
+    }
+  }, [pendingId, regularPriceRaw]);
+
+  const handleDiscountPercentChange = useCallback((e) => {
+    const percentValue = e.target.value;
+    const percent = clampPercent(percentValue);
+    setDiscountPercent(percentValue);
+    setDraft(pendingId, { discount_percent: percentValue });
+
+    const reg = toInt(regularPriceRaw);
+    if (reg > 0) {
+      const newSale = String(Math.round(reg * (percent >= 0 ? (1 - percent / 100) : 1)));
+      setSalePriceRaw(newSale);
+      setDraft(pendingId, { sale_price: newSale });
+    }
+  }, [pendingId, regularPriceRaw]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const body = {
+      regular_price: toInt(regularPriceRaw) || null,
+      sale_price: salePriceRaw === "" ? null : toInt(salePriceRaw),
+      discount_percent: discountPercent === "" ? null : clampPercent(discountPercent),
+      is_available: Boolean(isAvailable),
+      note: note?.trim() || undefined,
     };
+    onConfirm?.(body);
   };
 
-  const validate = () => {
-    const rp = Math.max(0, Number(regular) || 0);
-    const sp = Math.max(0, Number(sale) || 0);
-    return Number.isFinite(rp) && Number.isFinite(sp);
-  };
-
-  const trySubmit = (e) => {
-    e?.preventDefault?.();
-    if (saving) return;
-
-    if (!manual) {
-      setSaving(true);
-      try { onConfirm?.({}); } finally { setSaving(false); }
-      return;
-    }
-
-    if (!validate()) return;
-
-    if (!inStock) { // first confirm OOS
-      setConfirmOOSOpen(true);
-      return;
-    }
-
-    setSaving(true);
-    try { onConfirm?.({ override: buildOverride() }); }
-    finally { setSaving(false); }
-  };
-
-  const confirmOOS = () => {
-    setSaving(true);
-    try { onConfirm?.({ override: buildOverride() }); }
-    finally {
-      setSaving(false);
-      setConfirmOOSOpen(false);
-    }
-  };
-
-  const editAgain = () => setConfirmOOSOpen(false);
+  /* ------------------------------- UI ------------------------------- */
 
   return (
-    <>
-      {/* Modal: main */}
-      <div
-        id="approve-modal-backdrop"
-        className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
-        onClick={(e) => e.target.id === "approve-modal-backdrop" && onClose?.()}
-      >
-        <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg space-y-6" dir="rtl">
-          <div className="flex justify-between items-center pb-1">
-            <h2 className="text-xl font-bold">تأیید تغییر</h2>
-            <button onClick={onClose} aria-label="close">
-              <X className="w-6 h-6 text-gray-500 hover:text-gray-800" />
-            </button>
+    <div
+      id="approve-backdrop"
+      className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      onClick={(e) => e.target.id === "approve-backdrop" && onClose?.()}
+    >
+      <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-lg space-y-6" dir="rtl">
+        {/* Header */}
+        <div className="flex justify-between items-center pb-3">
+          <h2 className="text-xl font-bold">تأیید و اعمال قیمت</h2>
+          <button onClick={onClose} aria-label="close">
+            <X className="w-6 h-6 text-gray-500 hover:text-gray-800" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <InputField label="نام محصول" name="ref_name" value={row?.reference?.name || "-"} disabled />
+
+          <div className="p-4 rounded-lg space-y-3 bg-gray-50">
+            <InputField
+              label="قیمت عادی"
+              name="regular_price"
+              value={regularPriceRaw}
+              onChange={handleRegularPriceChange}
+              inputMode="numeric"
+              pattern="[0-9]*"
+              placeholder="مثلاً 6500000"
+            />
+
+            <div className="grid grid-cols-2 gap-3">
+              <InputField
+                label={<span className="flex items-center gap-1">درصد تخفیف <Percent size={16} /></span>}
+                name="discount_percent"
+                value={discountPercent}
+                onChange={handleDiscountPercentChange}
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+              />
+              <InputField
+                label={<span className="flex items-center gap-1">قیمت فروش <Tag size={16} /></span>}
+                name="sale_price"
+                value={salePriceRaw}
+                onChange={handleSalePriceChange}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder="مثلاً 5900000"
+              />
+            </div>
           </div>
 
-          <form onSubmit={trySubmit} className="space-y-4">
-            {/* سوییچ اعمال دستی */}
-            <label className="flex items-center gap-2">
+          {/* موجودی */}
+          <div className="flex items-center gap-3">
+            <label className="relative inline-flex items-center cursor-pointer">
               <input
                 type="checkbox"
-                className="checkbox checkbox-sm"
-                checked={manual}
-                onChange={(e) => setManual(e.target.checked)}
+                className="sr-only peer"
+                checked={isAvailable}
+                onChange={(e) => {
+                  setIsAvailable(e.target.checked);
+                  setDraft(pendingId, { is_available: e.target.checked });
+                }}
               />
-              <span className="text-sm">اعمال دستی</span>
+              <div className="w-11 h-6 peer-checked:bg-green-500 bg-gray-300 rounded-full peer transition-all"></div>
+              <span className="ml-2">{isAvailable ? "موجود" : "ناموجود"}</span>
             </label>
-
-            {/* فقط اینپوت‌ها (در صورت manual) */}
-            <fieldset className={manual ? "grid gap-3" : "grid gap-3 opacity-50 pointer-events-none"}>
-              <label className="form-control">
-                <span className="label-text text-xs">قیمت (regular)</span>
-                <input
-                  type="number" min="0"
-                  className="input input-bordered input-sm"
-                  value={regular}
-                  onChange={(e) => onChangeRegular(e.target.value)}
-                  placeholder="مثلاً 120000"
-                />
-              </label>
-
-              <label className="form-control">
-                <span className="label-text text-xs">تخفیف (٪ — منفی مجاز)</span>
-                <input
-                  type="number" step="0.01"
-                  className="input input-bordered input-sm"
-                  value={discount}
-                  onChange={(e) => onChangeDiscount(e.target.value)}
-                  placeholder="مثلاً 10 یا -5"
-                />
-              </label>
-
-              <label className="form-control">
-                <span className="label-text text-xs">قیمت فروش (نهایی)</span>
-                <input
-                  type="number" min="0"
-                  className="input input-bordered input-sm"
-                  value={sale}
-                  onChange={(e) => onChangeSale(e.target.value)}
-                  placeholder="مثلاً 100000"
-                />
-              </label>
-
-              <div className="form-control">
-                <span className="label-text text-xs mb-1">وضعیت</span>
-                <div className="join">
-                  <button
-                    type="button"
-                    className={`join-item btn btn-xs ${inStock ? "btn-primary" : "btn-outline"}`}
-                    onClick={() => setInStock(true)}
-                  >
-                    موجود
-                  </button>
-                  <button
-                    type="button"
-                    className={`join-item btn btn-xs ${!inStock ? "btn-primary" : "btn-outline"}`}
-                    onClick={() => setInStock(false)}
-                  >
-                    ناموجود
-                  </button>
-                </div>
-              </div>
-            </fieldset>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="submit"
-                className={`px-5 py-2 rounded-lg text-white ${saving ? "bg-blue-400" : "bg-blue-600 hover:bg-blue-700"}`}
-                disabled={saving}
-              >
-                {saving ? "در حال اعمال..." : "تأیید"}
-              </button>
-              <button type="button" className="px-5 py-2 rounded-lg border" onClick={onClose} disabled={saving}>
-                بستن
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-
-      {/* Modal: confirm OOS */}
-      {confirmOOSOpen && (
-        <div
-          id="approve-oos-confirm"
-          className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4"
-          onClick={(e) => e.target.id === "approve-oos-confirm" && setConfirmOOSOpen(false)}
-        >
-          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md space-y-4" dir="rtl">
-            <h3 className="text-lg font-bold">تأیید ناموجود شدن</h3>
-            <div className="text-sm">
-              این محصول <b>ناموجود</b> می‌شود.
-              {prev != null && (
-                <span className="mr-2">
-                  قیمت فعلی: <b dir="ltr">{nf(prev)}</b> تومان
-                </span>
-              )}
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button className="btn btn-ghost btn-sm" onClick={editAgain}>ویرایش</button>
-              <button className="btn btn-primary btn-sm" onClick={confirmOOS} disabled={saving}>
-                {saving ? "در حال اعمال..." : "تأیید"}
-              </button>
-              <button className="btn btn-sm" onClick={() => setConfirmOOSOpen(false)} disabled={saving}>
-                انصراف
-              </button>
-            </div>
           </div>
-        </div>
-      )}
-    </>
+
+          {/* Footer (buttons right) */}
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="submit" className="px-5 py-2 rounded-lg text-white bg-green-600 hover:bg-green-700">
+              اعمال و تأیید
+            </button>
+            <button type="button" className="px-5 py-2 rounded-lg border" onClick={onClose}>
+              انصراف
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

@@ -15,7 +15,8 @@ from webscrape.models import (
     PartnerInventoryList,
     PartnerInventoryItem,
     ReferenceProduct,
-    MirrorBinding,
+    MirrorBinding,  # for apply-mirror
+    MirrorChangeLog,
 )
 from webscrape.serializers.partner_inventory_serializer import (
     PartnerInventoryListSerializer,
@@ -24,16 +25,21 @@ from webscrape.serializers.partner_inventory_serializer import (
 from webscrape.permissions import IsOwnerOrAdmin
 from webscrape.services.partner_inventory_service import apply_company_price
 
+# Celery task + inline detect
 from webscrape.tasks.mirror_tasks import detect_partner_update_task
 from webscrape.services.mirror_service import detect_partner_update as _detect_inline
+from webscrape.adapters.wp_adapter import wp_update_price_and_stock
 
 logger = logging.getLogger(__name__)
 
+
+# ---------- helpers ----------
 def _require_admin(user):
     role = getattr(user, "role", None)
     if role not in ("admin", "superadmin"):
         raise PermissionDenied("فقط ادمین/سوپرادمین مجاز است.")
     return role
+
 
 def _bool_yn(v: str | None):
     if v is None:
@@ -45,15 +51,24 @@ def _bool_yn(v: str | None):
         return False
     return None
 
+
 def _kick_mirror_detect(item_id: int, gate_on_pending: bool = True):
+    """
+    امن: هم صفِ سلری و هم اجرای سنکرون بعد از commit.
+    اگر ورکر نباشد، باز هم پندینگ ساخته می‌شود.
+    """
     try:
         detect_partner_update_task.delay(item_id, gate_on_pending=gate_on_pending)
     except Exception:
         logger.exception("Celery enqueue failed for PartnerInventoryItem id=%s", item_id)
+
+    # اجرای سنکرون پس از نهایی‌شدن تراکنشِ DB
     transaction.on_commit(
         lambda: _detect_inline(partner_item_id=item_id, gate_on_pending=gate_on_pending)
     )
 
+
+# ---------- PartnerInventoryList ----------
 class PartnerInventoryListViewSet(viewsets.ModelViewSet):
     queryset = PartnerInventoryList.objects.select_related("owner").all()
     serializer_class = PartnerInventoryListSerializer
@@ -63,8 +78,8 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         user = self.request.user
         role = getattr(user, "role", None)
         qs = self.queryset
-        owner_id = self.request.query_params.get("owner_id")
         if role in ("admin", "superadmin"):
+            owner_id = self.request.query_params.get("owner_id")
             if owner_id:
                 qs = qs.filter(owner_id=owner_id)
             return qs
@@ -90,7 +105,7 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
     def by_owner(self, request):
         _require_admin(request.user)
         if request.method.lower() == "get":
-            owner_id = self.request.query_params.get("owner_id")
+            owner_id = request.query_params.get("owner_id")
             if not owner_id:
                 return Response({"detail": "owner_id الزامی است."}, status=400)
             lst = PartnerInventoryList.objects.filter(owner_id=owner_id).first()
@@ -119,9 +134,17 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         ws.title = "items"
         ws.append(
             [
-                "reference_id","reference_sku","reference_name",
-                "regular_price","discount_percent","sale_price","final_price",
-                "is_available","enabled","valid_until","note",
+                "reference_id",
+                "reference_sku",
+                "reference_name",
+                "regular_price",
+                "discount_percent",
+                "sale_price",
+                "final_price",
+                "is_available",
+                "enabled",
+                "valid_until",
+                "note",
             ]
         )
         for it in lst.items.select_related("reference").all():
@@ -165,9 +188,17 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
         ws = wb.active
         headers = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))[0:]]
         expected = [
-            "reference_id","reference_sku","reference_name",
-            "regular_price","discount_percent","sale_price","final_price",
-            "is_available","enabled","valid_until","note",
+            "reference_id",
+            "reference_sku",
+            "reference_name",
+            "regular_price",
+            "discount_percent",
+            "sale_price",
+            "final_price",
+            "is_available",
+            "enabled",
+            "valid_until",
+            "note",
         ]
         if headers[: len(expected)] != expected:
             return Response({"detail": "هدر فایل اکسل صحیح نیست."}, status=400)
@@ -192,7 +223,9 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
                 valid_until = row[9].value
                 note = row[10].value
 
-                item, is_new = PartnerInventoryItem.objects.get_or_create(list=lst, reference=ref)
+                item, is_new = PartnerInventoryItem.objects.get_or_create(
+                    list=lst, reference=ref
+                )
                 item.regular_price = regular or 0
                 item.discount_percent = discount or 0
                 item.sale_price = sale if sale not in ("", None) else None
@@ -211,6 +244,8 @@ class PartnerInventoryListViewSet(viewsets.ModelViewSet):
 
         return Response({"created": created, "updated": updated})
 
+
+# ---------- PartnerInventoryItem ----------
 class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
     queryset = PartnerInventoryItem.objects.select_related(
         "list", "reference", "list__owner"
@@ -221,12 +256,19 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         role = getattr(user, "role", None)
-        qs = self.queryset if role in ("admin", "superadmin") else self.queryset.filter(list__owner=user)
+        if role in ("admin", "superadmin"):
+            qs = self.queryset
+        else:
+            qs = self.queryset.filter(list__owner=user)
 
         qp = self.request.query_params
+
         search = (qp.get("search") or qp.get("sm") or "").strip()
         if search:
-            qs = qs.filter(Q(reference__name__icontains=search) | Q(reference__sku__icontains=search))
+            qs = qs.filter(
+                Q(reference__name__icontains=search)
+                | Q(reference__sku__icontains=search)
+            )
 
         list_id = qp.get("list_id")
         if list_id:
@@ -252,20 +294,28 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         pmin = qp.get("price_min") or qp.get("pmin")
         pmax = qp.get("price_max") or qp.get("pmax")
         if pmin:
-            try: qs = qs.filter(price__gte=int(pmin))
-            except Exception: pass
+            try:
+                qs = qs.filter(price__gte=int(pmin))
+            except Exception:
+                pass
         if pmax:
-            try: qs = qs.filter(price__lte=int(pmax))
-            except Exception: pass
+            try:
+                qs = qs.filter(price__lte=int(pmax))
+            except Exception:
+                pass
 
         dmin = qp.get("discount_min") or qp.get("dmin")
         dmax = qp.get("discount_max") or qp.get("dmax")
         if dmin:
-            try: qs = qs.filter(discount_percent__gte=int(dmin))
-            except Exception: pass
+            try:
+                qs = qs.filter(discount_percent__gte=int(dmin))
+            except Exception:
+                pass
         if dmax:
-            try: qs = qs.filter(discount_percent__lte=int(dmax))
-            except Exception: pass
+            try:
+                qs = qs.filter(discount_percent__lte=int(dmax))
+            except Exception:
+                pass
 
         ordering = (qp.get("ordering") or "").strip()
         if not ordering:
@@ -291,7 +341,8 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
             fields = []
             for part in ordering.split(","):
                 part = part.strip()
-                if not part: continue
+                if not part:
+                    continue
                 desc = part.startswith("-")
                 key = part[1:] if desc else part
                 fld = mapping.get(key, None)
@@ -336,9 +387,19 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         else:
             lst, _ = PartnerInventoryList.objects.get_or_create(owner=user)
 
-        item, created = PartnerInventoryItem.objects.get_or_create(list=lst, reference=reference)
+        item, created = PartnerInventoryItem.objects.get_or_create(
+            list=lst, reference=reference
+        )
 
-        for fld in ("is_available","enabled","regular_price","discount_percent","sale_price","valid_until","note"):
+        for fld in (
+            "is_available",
+            "enabled",
+            "regular_price",
+            "discount_percent",
+            "sale_price",
+            "valid_until",
+            "note",
+        ):
             if fld in request.data:
                 setattr(item, fld, request.data.get(fld))
         item.save()
@@ -346,7 +407,9 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         _kick_mirror_detect(item.id, gate_on_pending=True)
 
         ser = self.get_serializer(item)
-        return Response(ser.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+        return Response(
+            ser.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        )
 
     @action(detail=True, methods=["post"], url_path="apply-company-price")
     def apply_company_price_action(self, request, pk=None):
@@ -357,7 +420,9 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         except Exception:
             discount = None
         updated = apply_company_price(item, discount)
+
         _kick_mirror_detect(updated.id, gate_on_pending=True)
+
         return Response(self.get_serializer(updated).data)
 
     @action(detail=False, methods=["post"], url_path="bulk-from-company-price")
@@ -430,7 +495,11 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="apply-mirror")
     def apply_mirror(self, request, pk=None):
+        """
+        قیمت همکار روی آیتم کاربر می‌نشیند + محصول موقتاً outofstock می‌شود تا ادمین تایید کند.
+        """
         item: PartnerInventoryItem = self.get_object()
+
         role = getattr(request.user, "role", None)
         is_admin = role in ("admin", "superadmin")
         if not (is_admin or item.list.owner_id == request.user.id):
@@ -454,41 +523,70 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         item.regular_price    = src.regular_price
         item.sale_price       = src.sale_price
         item.discount_percent = src.discount_percent
-        item.is_available     = src.is_available
+        item.is_available     = False  # ناموجود تا تایید
+        item.save(update_fields=["regular_price", "sale_price", "discount_percent", "is_available", "updated_at"])
 
-        update_fields = ["regular_price", "sale_price", "discount_percent", "is_available"]
-
-        inventory_field_candidates = ["stock_qty", "quantity", "inventory", "stock", "stock_quantity"]
-        zeroed = False
-        for fname in inventory_field_candidates:
-            if hasattr(item, fname):
-                setattr(item, fname, 0)
-                update_fields.append(fname)
-                zeroed = True
-                break
-
-        for flag_name in ["awaiting_admin_review", "needs_admin_review", "pending_inventory_approval"]:
-            if hasattr(item, flag_name):
-                setattr(item, flag_name, True)
-                update_fields.append(flag_name)
-                break
-
-        item.save(update_fields=update_fields)
         _kick_mirror_detect(item.id, gate_on_pending=True)
 
         data = PartnerInventoryItemSerializer(item).data
-        data["_note"] = "قیمت‌ها از میرور اعمال شد و موجودی صفر گردید تا ادمین تایید کند." if zeroed \
-                        else "قیمت‌ها از میرور اعمال شد. (فیلد استاندارد موجودی برای صفر کردن یافت نشد.)"
+        data["_note"] = "قیمت‌ها از میرور اعمال شد. محصول موقتاً ناموجود شد تا ادمین تایید کند."
         return Response(data, status=status.HTTP_200_OK)
 
-    @action(detail=False, methods=["get"], url_path="stats")
-    def stats(self, request):
-        qs = self.get_queryset()
-        agg = qs.aggregate(min_price=Min("price"), max_price=Max("price"))
-        return Response({"min_price": int(agg["min_price"] or 0), "max_price": int(agg["max_price"] or 0)})
+    @action(detail=True, methods=["post"], url_path="apply-mirror-admin")
+    def apply_mirror_admin(self, request, pk=None):
+        """
+        ادمین مستقیم قیمت را تعیین می‌کند (بدون پندینگ). هم DB و هم ووکامرس به‌صورت اتمیک آپدیت می‌شوند.
+        اگر ووکامرس Fail شود، تراکنش رول‌بک و هیچ تغییری ثبت نمی‌شود.
+        """
+        _require_admin(request.user)
+        item: PartnerInventoryItem = self.get_object()
 
+        new_regular = request.data.get("regular_price", item.regular_price)
+        new_sale = request.data.get("sale_price", item.sale_price)
+        new_discount = request.data.get("discount_percent", item.discount_percent)
+
+        with transaction.atomic():
+            # تغییر DB ما
+            item.regular_price = Decimal(str(new_regular)) if new_regular not in (None, "") else Decimal("0")
+            item.sale_price = Decimal(str(new_sale)) if new_sale not in (None, "") else None
+            item.discount_percent = Decimal(str(new_discount or 0))
+            item.is_available = True
+            item.save(update_fields=["regular_price", "sale_price", "discount_percent", "is_available", "updated_at"])
+
+            # sync وردپرس
+            try:
+                wp_update_price_and_stock(
+                    item.reference_id,
+                    price=str(item.sale_price or ""),
+                    regular=str(item.regular_price or ""),
+                    stock=None,
+                    in_stock=True,
+                )
+            except Exception as e:
+                logger.exception("WP update failed → rollback")
+                raise ValidationError({"detail": f"خطا در وردپرس: {e}"})
+
+            # لاگ
+            MirrorChangeLog.objects.create(
+                reference=item.reference,
+                source_list=item.list,
+                action="force_apply",
+                actor=request.user,
+                after_regular=item.regular_price,
+                after_sale=item.sale_price,
+                after_discount=item.discount_percent,
+                after_price=item.price,
+                after_available=item.is_available,
+            )
+
+        # نیازی به detect نیست، چون قیمت نهایی همین الان نشسته
+        return Response(self.get_serializer(item).data, status=200)
+
+
+# ---------- Reference search ----------
 class ReferenceSearchView(APIView):
     permission_classes = [IsAuthenticated]
+
     def get(self, request):
         qp = request.query_params
         q = (qp.get("q") or "").strip()
@@ -510,39 +608,54 @@ class ReferenceSearchView(APIView):
                 ordering = f"-{ord_key}" if dir_key == "desc" else ord_key
 
         if ordering:
-            mapping = {"name": "name","sku": "sku","id": "id"}
+            mapping = {"name": "name", "sku": "sku", "id": "id"}
             fields = []
             for part in ordering.split(","):
                 part = part.strip()
-                if not part: continue
+                if not part:
+                    continue
                 desc = part.startswith("-")
                 key = part[1:] if desc else part
                 fld = mapping.get(key)
-                if not fld: continue
+                if not fld:
+                    continue
                 fields.append(("-" if desc else "") + fld)
             qs = qs.order_by(*fields) if fields else qs.order_by("id")
         else:
             qs = qs.order_by("id")
 
         count = qs.count()
+
         if limit is not None or offset is not None:
-            try: lim = max(1, int(limit or 20))
-            except Exception: lim = 20
-            try: off = max(0, int(offset or 0))
-            except Exception: off = 0
+            try:
+                lim = max(1, int(limit or 20))
+            except Exception:
+                lim = 20
+            try:
+                off = max(0, int(offset or 0))
+            except Exception:
+                off = 0
             rows = list(qs.values("id", "sku", "name")[off : off + lim])
         else:
-            try: p = max(1, int(page or 1))
-            except Exception: p = 1
-            try: ps = max(1, min(int(page_size or 20), 200))
-            except Exception: ps = 20
+            try:
+                p = max(1, int(page or 1))
+            except Exception:
+                p = 1
+            try:
+                ps = max(1, min(int(page_size or 20), 200))
+            except Exception:
+                ps = 20
             start = (p - 1) * ps
             rows = list(qs.values("id", "sku", "name")[start : start + ps])
 
-        return Response({"count": count, "results": rows, "next": None, "previous": None})
+        return Response(
+            {"count": count, "results": rows, "next": None, "previous": None}
+        )
+
 
 class ReferenceSearchIdsView(APIView):
     permission_classes = [IsAuthenticated]
+
     def get(self, request):
         q = request.query_params.get("q", "").strip()
         qs = ReferenceProduct.objects.all().order_by("id")

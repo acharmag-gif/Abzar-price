@@ -2,17 +2,12 @@
 import os
 from celery import Celery
 
-# نام پکیج تنظیمات جنگو رو درست بذار
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 app = Celery("config")
 
-# تمام تنظیمات celery از settings با پیشوند CELERY_ خونده میشه
+# فقط broker/result/timezone را از settings بگیر؛ namespace=CELERY
 app.config_from_object("django.conf:settings", namespace="CELERY")
 
-# اتودیسکاور همه tasks.py داخل اپ‌های نصب‌شده
+# اتودیسکاور همه‌ی tasks.py ها در اپ‌ها
 app.autodiscover_tasks()
-
-@app.task(bind=True)
-def debug_task(self):
-    print(f"Request: {self.request!r}")

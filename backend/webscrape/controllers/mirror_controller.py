@@ -4,13 +4,15 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from django.utils import timezone
+from datetime import timedelta
 
 from webscrape.models import MirrorBinding, MirrorPendingChange, MirrorChangeLog
 from webscrape.serializers.mirror_serializers import (
     MirrorBindingSerializer, MirrorPendingChangeSerializer, MirrorChangeLogSerializer
 )
 from webscrape.services.mirror_service import (
-    bind_reference, approve_pending, reject_pending, upsert_pending_from_partner_update
+    bind_reference, approve_pending, reject_pending, upsert_pending_from_partner_update, expire_stale_pendings
 )
 
 def _require_admin(user):
@@ -18,6 +20,7 @@ def _require_admin(user):
     if role not in ("admin", "superadmin"):
         raise PermissionDenied("فقط ادمین/سوپرادمین مجاز است.")
     return role
+
 
 class MirrorBindingViewSet(viewsets.GenericViewSet, mixins.ListModelMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin):
     permission_classes = [IsAuthenticated]
@@ -74,12 +77,14 @@ class MirrorBindingViewSet(viewsets.GenericViewSet, mixins.ListModelMixin, mixin
     def force_detect(self, request, pk=None):
         _require_admin(request.user)
         b = self.get_object()
-        pend = upsert_pending_from_partner_update(b.reference_id, 
-                                                  pitem=b.source_list.items.filter(reference_id=b.reference_id).order_by("-updated_at").first(),
-                                                  gate_on_pending=False)
+        pitem = b.source_list.items.filter(reference_id=b.reference_id).order_by("-updated_at").first()
+        if not pitem:
+            return Response({"detail": "آیتم متناظر در لیست همکار یافت نشد."}, status=404)
+        pend = upsert_pending_from_partner_update(b.reference_id, pitem=pitem, gate_on_pending=False)
         if not pend:
             return Response({"detail": "تغییری یافت نشد."})
-        return Response(MirrorPendingChangeSerializer(pend).data)
+        return Response(MirrorPendingChangeSerializer(pend).data, status=201)
+
 
 class MirrorPendingChangeViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
     permission_classes = [IsAuthenticated]
@@ -107,7 +112,22 @@ class MirrorPendingChangeViewSet(viewsets.GenericViewSet, mixins.ListModelMixin)
     def approve(self, request, pk=None):
         _require_admin(request.user)
         pend = self.get_object()
-        approve_pending(pend.reference_id, actor=request.user, note=request.data.get("note"))
+        body = request.data or {}
+        try:
+            approve_pending(
+                reference_id=pend.reference_id,
+                actor=request.user,
+                note=body.get("note"),
+                override_regular_price=body.get("regular_price"),
+                override_sale_price=body.get("sale_price"),
+                override_discount_percent=body.get("discount_percent"),
+                override_price=body.get("price"),
+                override_is_available=body.get("is_available"),
+            )
+        except ValidationError:
+            raise
+        except Exception as e:
+            raise ValidationError({"detail": f"approve failed: {e}"})
         return Response({"ok": True})
 
     @action(detail=True, methods=["post"], url_path="reject")
@@ -116,6 +136,13 @@ class MirrorPendingChangeViewSet(viewsets.GenericViewSet, mixins.ListModelMixin)
         pend = self.get_object()
         reject_pending(pend.reference_id, actor=request.user, note=request.data.get("note") or "")
         return Response({"ok": True})
+
+    @action(detail=False, methods=["post"], url_path="expire-now")
+    def expire_now(self, request):
+        _require_admin(request.user)
+        expire_stale_pendings()
+        return Response({"ok": True})
+
 
 class MirrorChangeLogViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
     permission_classes = [IsAuthenticated]
@@ -128,4 +155,6 @@ class MirrorChangeLogViewSet(viewsets.GenericViewSet, mixins.ListModelMixin):
         ref = self.request.query_params.get("reference_id")
         if ref:
             qs = qs.filter(reference_id=ref)
+        days = int(self.request.query_params.get("days") or 30)
+        qs = qs.filter(created_at__gte=timezone.now() - timedelta(days=days))
         return qs.order_by("-created_at")

@@ -1,3 +1,4 @@
+# webscrape/utils/mirror_enqueue.py
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 from django.db import transaction
@@ -9,9 +10,6 @@ DEBOUNCE_TTL = 5  # ثانیه
 _cache = caches["default"]
 
 def enqueue_detect_after_commit(reference_id: int):
-    """
-    بعد از commit تراکنش، اگر binding دارد، یک job سبک (با دیباونس) صف می‌شود.
-    """
     def _enqueue():
         bid = (MirrorBinding.objects
                .filter(reference_id=reference_id)

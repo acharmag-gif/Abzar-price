@@ -1,13 +1,10 @@
-version: '3.9'
-
 services:
-
   db:
     image: postgres:15
     environment:
-      POSTGRES_DB: fainal_db
-      POSTGRES_USER: fainal_user
-      POSTGRES_PASSWORD: secretpassword
+      POSTGRES_DB: ${DATABASE_NAME}
+      POSTGRES_USER: ${DATABASE_USER}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
@@ -20,7 +17,7 @@ services:
 
   web:
     build: .
-    command: python manage.py runserver 0.0.0.0:8000
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
     volumes:
       - .:/app
     ports:
@@ -33,8 +30,9 @@ services:
 
   celery_worker:
     build: .
-    command: celery -A config worker --loglevel=info
-    user: "1000:1000"
+    # صف mirror و celery را گوش بده؛ می‌تونی ساده‌اش کنی به همون celery
+    command: sh -c "python manage.py migrate && celery -A config worker -l info -Q mirror,celery"
+    # user: "1000:1000"   # موقتاً حذف شود
     volumes:
       - .:/app
     depends_on:
@@ -45,7 +43,7 @@ services:
 
   celery_beat:
     build: .
-    command: celery -A config beat --loglevel=info
+    command: sh -c "python manage.py migrate && celery -A config beat -l info"
     volumes:
       - .:/app
     depends_on:
