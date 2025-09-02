@@ -47,8 +47,8 @@ from webscrape.controllers.partner_inventory_controller import (
 )
 from webscrape.controllers.mirror_controller import (
     MirrorBindingViewSet,
-    MirrorPendingViewSet,
-    MirrorLogViewSet,
+    MirrorPendingChangeViewSet,
+    MirrorChangeLogViewSet,
 )
 
 router = DefaultRouter()
@@ -59,8 +59,8 @@ router.register(r"partner-items", PartnerInventoryItemViewSet, basename="partner
 
 # Mirror
 router.register(r"mirror/bindings", MirrorBindingViewSet, basename="mirror-bindings")
-router.register(r"mirror/pendings", MirrorPendingViewSet, basename="mirror-pendings")
-router.register(r"mirror/logs",     MirrorLogViewSet,     basename="mirror-logs")
+router.register(r"mirror/pendings", MirrorPendingChangeViewSet, basename="mirror-pendings")
+router.register(r"mirror/logs", MirrorChangeLogViewSet, basename="mirror-logs")
 
 urlpatterns = [
     # Auth

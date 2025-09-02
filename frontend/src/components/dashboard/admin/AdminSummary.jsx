@@ -2,19 +2,22 @@
 // src/components/admin/AdminSummary.jsx
 import React, { useMemo, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import axios from "../../utils/axiosInstance";
+import axios from "../../../utils/axiosInstance";
 import toast from "react-hot-toast";
-import { ok as okFn, err as errFn } from "../partner-inventory/helpers";
+import { ok as okFn, err as errFn } from "../../../components/partner-inventory/helpers";
 import {
   Check, X, RefreshCw, ChevronLeft, ChevronRight, User2,
   Search, Filter
 } from "lucide-react";
 
+import ApprovePendingModal from "../admin/modals/ApprovePendingModal";
+import RejectPendingModal from "../admin/modals/RejectPendingModal";
+
 const ok = okFn(toast);
 const err = errFn(toast);
 const PAGE_SIZE = 20;
 
-/* ---------- helpers ---------- */
+/* ---------- helpers (kept here for table & list) ---------- */
 function pickText(...cands) {
   for (const c of cands) {
     if (c == null) continue;
@@ -50,31 +53,50 @@ const nf = (n) => {
 };
 function asNumberOrNull(v){ const n=Number(v); return Number.isFinite(n)?n:null; }
 
-/* ---------- Final Price Badges ---------- */
+/** previous price */
+function pickPrevPrice(r){
+  const cands = [
+    r.price_from,
+    r.final_price_from,
+    r.old_price,
+    r.prev_price,
+    r.previous_price,
+    r.previous_final_price,
+    r.reference?.last_applied_price,
+    r.reference?.final_price,
+    r.reference?.price,
+  ];
+  for (const v of cands){
+    const n = Number(v);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return null;
+}
+/** candidate new price */
+function pickCandidateNewPrice(r){
+  const cands = [r.price, r.final_price, r.sale_price, r.regular_price];
+  for (const v of cands){
+    const n = Number(v);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return null;
+}
+
 function FinalPriceBadges({ from, to }) {
   const hasFrom = asNumberOrNull(from) !== null;
   const hasTo   = asNumberOrNull(to)   !== null;
   if (!hasFrom && !hasTo) return <span className="text-xs text-base-content/60">-</span>;
-
   return (
     <div className="flex items-center gap-2">
       {hasFrom && (
-        <span
-          className="inline-flex items-center px-2.5 py-1 rounded-full border text-sm
-                     bg-red-50 border-red-200 text-red-700"
-          title={`قیمت قبلی: ${nf(from)} تومان`}
-        >
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full border text-sm bg-red-50 border-red-200 text-red-700">
           <span className="line-through">
             <span dir="ltr">{nf(from)}</span>&nbsp;تومان
           </span>
         </span>
       )}
       {hasTo && (
-        <span
-          className="inline-flex items-center px-2.5 py-1 rounded-full border-2 text-sm
-                     bg-green-100 border-green-300 text-green-800"
-          title={`قیمت جدید: ${nf(to)} تومان`}
-        >
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full border-2 text-sm bg-green-100 border-green-300 text-green-800">
           <span className="font-bold">
             <span dir="ltr">{nf(to)}</span>&nbsp;تومان
           </span>
@@ -88,17 +110,21 @@ function FinalPriceBadges({ from, to }) {
 export default function AdminSummary(){
   const queryClient = useQueryClient();
   const [page,setPage]=React.useState(1);
-  const [statusFilter, setStatusFilter] = React.useState("all"); // all|pending|approved|rejected
+  const [statusFilter, setStatusFilter] = React.useState("all");
   const [ordering, setOrdering] = React.useState("-detected_at");
   const [search, setSearch] = React.useState("");
-  const [actingRefId, setActingRefId] = React.useState(null);
+  const [actingPendingId, setActingPendingId] = React.useState(null);
+
+  // modals
+  const [approveRow, setApproveRow] = React.useState(null);
+  const [rejectRow, setRejectRow]   = React.useState(null);
 
   useEffect(()=>{ setPage(1); }, [statusFilter, ordering]);
 
   const buildUrl = useCallback(()=>{
     const p = new URLSearchParams();
-    p.set("limit", String(PAGE_SIZE));
-    p.set("offset", String((page-1)*PAGE_SIZE));
+    p.set("page_size", String(PAGE_SIZE));
+    p.set("page", String(page));
     if (statusFilter !== "all") p.set("status", statusFilter);
     if (ordering) p.set("ordering", ordering);
     return `/mirror/pendings/?${p.toString()}`;
@@ -115,7 +141,13 @@ export default function AdminSummary(){
 
   const pendingCountQ = useQuery({
     queryKey:["mirror-pendings-count"],
-    queryFn: async ()=> (await axios.get("/mirror/pendings/admin_count/")).data,
+    queryFn: async ()=>{
+      const resp = await axios.get("/mirror/pendings/", {
+        params: { status: "pending", page_size: 1, page: 1 }
+      });
+      const c = Number(resp?.data?.count ?? 0);
+      return { pending_count: Number.isFinite(c) ? c : 0 };
+    },
     staleTime: 30_000, refetchOnWindowFocus:false,
   });
 
@@ -127,20 +159,20 @@ export default function AdminSummary(){
     if (!search.trim()) return rows;
     const q = search.trim().toLowerCase();
     return rows.filter(r=>{
-      const refName = pickText(r.reference_name, r.reference?.name, r.reference?.title, r.reference).toLowerCase();
+      const refName = pickText(r.reference?.name, r.reference?.title, r.reference).toLowerCase();
       const vendor = pickVendorName(r).toLowerCase();
       return refName.includes(q) || vendor.includes(q);
     });
   },[rows, search]);
 
-  const optimisticFlip = (reference_id, nextStatus) => {
+  const optimisticFlip = (pending_id, nextStatus) => {
     const key = ["mirror-pendings", {page, statusFilter, ordering}];
     const prev = queryClient.getQueryData(key);
     queryClient.setQueryData(key, old=>{
       if (!old) return old;
       const mapItem = (r)=> {
-        const rid = r.reference_id ?? r.reference?.id;
-        if (rid === reference_id) return { ...r, status: nextStatus };
+        const pid = r.id ?? r.pk;
+        if (pid === pending_id) return { ...r, status: nextStatus };
         return r;
       };
       if (Array.isArray(old?.results)) return { ...old, results: old.results.map(mapItem) };
@@ -157,68 +189,65 @@ export default function AdminSummary(){
   };
 
   const approve = useMutation({
-    mutationFn: async (reference_id)=> (await axios.post(`/mirror/pendings/approve/`, { reference_id })).data,
-    onMutate: (reference_id)=> {
-      setActingRefId(reference_id);
-      return { rollback: optimisticFlip(reference_id, "approved") };
+    mutationFn: async ({pending_id, body})=> (await axios.post(`/mirror/pendings/${pending_id}/approve/`, body)).data,
+    onMutate: ({pending_id})=> {
+      setActingPendingId(pending_id);
+      return { rollback: optimisticFlip(pending_id, "approved") };
     },
-    onError: (_e, _refId, ctx)=> { ctx?.rollback?.(); },
+    onError: (_e, _vars, ctx)=> { ctx?.rollback?.(); },
     onSettled: async ()=> {
-      setActingRefId(null);
+      setActingPendingId(null);
       await queryClient.invalidateQueries({queryKey:["mirror-pendings"]});
       await queryClient.invalidateQueries({queryKey:["mirror-pendings-count"]});
     },
   });
 
   const reject = useMutation({
-    // بک‌اند شما پارامتر را با نام note می‌خوانَد
-    mutationFn: async ({reference_id, note})=> (await axios.post(`/mirror/pendings/reject/`, { reference_id, note })).data,
-    onMutate: ({reference_id})=> {
-      setActingRefId(reference_id);
-      return { rollback: optimisticFlip(reference_id, "rejected") };
+    mutationFn: async ({pending_id, body})=> (await axios.post(`/mirror/pendings/${pending_id}/reject/`, body)).data,
+    onMutate: ({pending_id})=> {
+      setActingPendingId(pending_id);
+      return { rollback: optimisticFlip(pending_id, "rejected") };
     },
     onError: (_e, _vars, ctx)=> { ctx?.rollback?.(); },
     onSettled: async ()=> {
-      setActingRefId(null);
+      setActingPendingId(null);
       await queryClient.invalidateQueries({queryKey:["mirror-pendings"]});
       await queryClient.invalidateQueries({queryKey:["mirror-pendings-count"]});
     },
   });
 
-  const handleApprove = async (reference_id) => {
-    if (!reference_id) return toast.error("reference_id نامعتبر است");
+  const handleApproveConfirm = async (row, body) => {
+    const pending_id = row.id ?? row.pk;
     await toast.promise(
-      approve.mutateAsync(reference_id),
-      { loading: "در حال تأیید...", success: "آیتم تأیید شد.", error: "خطا در تأیید آیتم." },
-      { id: `approve-${reference_id}` }
+      approve.mutateAsync({ pending_id, body }),
+      { loading: "در حال تأیید...", success: "آیتم تأیید و اعمال شد.", error: "خطا در تأیید آیتم." },
+      { id: `approve-${pending_id}` }
     );
+    setApproveRow(null);
   };
 
-  // بدون سوال/پرومپت
-  const handleReject = async (reference_id) => {
-    if (!reference_id) return toast.error("reference_id نامعتبر است");
+  const handleRejectConfirm = async (row, body) => {
+    const pending_id = row.id ?? row.pk;
     await toast.promise(
-      reject.mutateAsync({reference_id, note: ""}),
+      reject.mutateAsync({ pending_id, body }),
       { loading: "در حال رد...", success: "آیتم رد شد.", error: "خطا در رد آیتم." },
-      { id: `reject-${reference_id}` }
+      { id: `reject-${pending_id}` }
     );
+    setRejectRow(null);
   };
 
   const isActing = approve.isPending || reject.isPending;
 
   const MobileCard = ({r, idx})=>{
-    const refName = pickText(r.reference_name, r.reference?.name, r.reference?.title, r.reference);
+    const refName = pickText(r.reference?.name, r.reference?.title, r.reference);
     const vendorName = pickVendorName(r);
-    const statusRaw = r.status ?? (r.is_pending ? "pending" : r.approved ? "approved" : "unknown");
-    const status = typeof statusRaw==="string"?statusRaw:pickText(statusRaw);
-    const reference_id = r.reference_id ?? r.reference?.id;
-    const actingThis = isActing && actingRefId === reference_id;
+    const status = String(r.status || "").toLowerCase() || "pending";
+    const pending_id = r.id ?? r.pk;
+    const actingThis = isActing && actingPendingId === pending_id;
     const isPending = status === "pending";
 
-    const priceFrom =
-      r.price_from ?? r.final_price_from ?? r.old_price ?? r.prev_price ?? r.previous_price;
-    const priceTo =
-      r.price ?? r.final_price ?? r.new_price ?? r.current_price;
+    const priceFrom = pickPrevPrice(r);
+    const priceTo   = pickCandidateNewPrice(r);
 
     return (
       <div className="rounded-2xl border p-3 bg-white shadow-sm">
@@ -254,8 +283,8 @@ export default function AdminSummary(){
         <div className="mt-3 flex gap-2">
           <button
             className={`btn btn-success btn-xs flex-1 ${actingThis||!isPending?"btn-disabled":""}`}
-            onClick={()=> handleApprove(reference_id)}
-            disabled={actingThis || !reference_id || !isPending}
+            onClick={()=> setApproveRow(r)}
+            disabled={actingThis || !isPending}
             title="تأیید"
           >
             {actingThis ? <span className="loading loading-spinner loading-xs" /> : <Check className="w-3.5 h-3.5"/>}
@@ -263,8 +292,8 @@ export default function AdminSummary(){
           </button>
           <button
             className={`btn btn-error btn-xs flex-1 ${actingThis||!isPending?"btn-disabled":""}`}
-            onClick={()=> handleReject(reference_id)}
-            disabled={actingThis || !reference_id || !isPending}
+            onClick={()=> setRejectRow(r)}
+            disabled={actingThis || !isPending}
             title="رد"
           >
             {actingThis ? <span className="loading loading-spinner loading-xs" /> : <X className="w-3.5 h-3.5"/>}
@@ -331,12 +360,12 @@ export default function AdminSummary(){
           </div>
         </div>
 
-        {/* جدول دسکتاپ */}
+        {/* Desktop table */}
         <div className="bg-white rounded-2xl shadow border border-gray-200 hidden md:block">
           {isLoading ? (
             <div className="p-4">
               {[...Array(6)].map((_,i)=>(
-                <div key={i} className="animate-pulse flex items-center gap-3 py-3 border-b last:border-b-0">
+                <div key={i} className="animate-pulse flex items_center gap-3 py-3 border-b last:border-b-0">
                   <div className="h-4 w-8 bg-gray-200 rounded" />
                   <div className="h-4 w-64 bg-gray-200 rounded" />
                   <div className="h-4 w-40 bg-gray-200 rounded" />
@@ -360,26 +389,23 @@ export default function AdminSummary(){
                     <th className="text-right px-3 py-2 whitespace-nowrap">#</th>
                     <th className="text-right px-3 py-2">نام</th>
                     <th className="text-right px-3 py-2 whitespace-nowrap">همکار</th>
-                    <th className="text-right px-3 py-2 whitespace-nowrap">تغیرات قیمت</th>
+                    <th className="text-right px-3 py-2 whitespace-nowrap">قیمت‌ها</th>
                     <th className="text-right px-3 py-2 w-20 whitespace-nowrap">وضعیت</th>
                     <th className="text-center px-3 py-2 whitespace-nowrap">اقدام</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleRows.map((r,idx)=>{
-                    const id = r.id ?? r.pk ?? r._id ?? `${idx}`;
-                    const refName = pickText(r.reference_name, r.reference?.name, r.reference?.title, r.reference);
+                    const id = r.id ?? r.pk ?? `${idx}`;
+                    const refName = pickText(r.reference?.name, r.reference?.title, r.reference);
                     const vendorName = pickVendorName(r);
-                    const statusRaw = r.status ?? (r.is_pending?"pending":(r.approved?"approved":"unknown"));
-                    const status = typeof statusRaw==="string"?statusRaw:pickText(statusRaw);
-                    const reference_id = r.reference_id ?? r.reference?.id;
-                    const actingThis = isActing && actingRefId === reference_id;
+                    const status = String(r.status || "").toLowerCase() || "pending";
+                    const pending_id = r.id ?? r.pk;
+                    const actingThis = isActing && actingPendingId === pending_id;
                     const isPending = status === "pending";
 
-                    const priceFrom =
-                      r.price_from ?? r.final_price_from ?? r.old_price ?? r.prev_price ?? r.previous_price;
-                    const priceTo =
-                      r.price ?? r.final_price ?? r.new_price ?? r.current_price;
+                    const priceFrom = pickPrevPrice(r);
+                    const priceTo   = pickCandidateNewPrice(r);
 
                     return (
                       <tr key={id} className="align-middle hover:bg-gray-50/60">
@@ -411,19 +437,21 @@ export default function AdminSummary(){
                           <div className="inline-flex gap-1.5">
                             <button
                               className={`btn btn-success btn-xs min-h-0 h-7 px-2 ${actingThis||!isPending?"btn-disabled":""}`}
-                              onClick={()=> handleApprove(reference_id)}
-                              disabled={actingThis || !reference_id || !isPending}
+                              onClick={()=> setApproveRow(r)}
+                              disabled={actingThis || !isPending}
                               title="تأیید"
                             >
                               {actingThis ? <span className="loading loading-spinner loading-xs" /> : <Check className="w-3.5 h-3.5"/>}
+                              تأیید
                             </button>
                             <button
                               className={`btn btn-error btn-xs min-h-0 h-7 px-2 ${actingThis||!isPending?"btn-disabled":""}`}
-                              onClick={()=> handleReject(reference_id)}
-                              disabled={actingThis || !reference_id || !isPending}
+                              onClick={()=> setRejectRow(r)}
+                              disabled={actingThis || !isPending}
                               title="رد"
                             >
                               {actingThis ? <span className="loading loading-spinner loading-xs" /> : <X className="w-3.5 h-3.5"/>}
+                              رد
                             </button>
                           </div>
                         </td>
@@ -447,16 +475,47 @@ export default function AdminSummary(){
           ) : !visibleRows.length ? (
             <div className="p-4 text-center text-base-content/60">چیزی پیدا نشد</div>
           ) : (
-            visibleRows.map((r,idx)=> <MobileCard key={r.id ?? idx} r={r} idx={idx} />)
+            visibleRows.map((r,idx)=> {
+              const priceFrom = pickPrevPrice(r);
+              const priceTo   = pickCandidateNewPrice(r);
+              return (
+                <div key={r.id ?? idx} className="rounded-2xl border p-3 bg-white shadow-sm">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="text-sm text-base-content/60 whitespace-nowrap">#{(page-1)*PAGE_SIZE+idx+1}</div>
+                    <span className={`badge badge-sm ${
+                      (r.status||"pending")==="pending" ? "badge-warning" :
+                      (r.status||"") === "approved" ? "badge-success" :
+                      (r.status||"") === "rejected" ? "badge-error" : "badge-ghost"}`}>
+                      {(r.status||"pending")==="pending" ? "در انتظار" :
+                        (r.status||"") === "approved" ? "تأیید شده" :
+                        (r.status||"") === "rejected" ? "رد شده" : r.status}
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium break-words">{pickText(r.reference?.name, r.reference?.title, r.reference)}</div>
+                    <div className="text-sm inline-flex items-center gap-1"><User2 className="w-4 h-4 opacity-70"/>{pickVendorName(r)}</div>
+                    <FinalPriceBadges from={priceFrom} to={priceTo} />
+                  </div>
+                  <div className="mt-3 flex gap-2">
+                    <button className="btn btn-success btn-xs flex-1" onClick={()=> setApproveRow(r)} title="تأیید">
+                      <Check className="w-3.5 h-3.5"/> تأیید
+                    </button>
+                    <button className="btn btn-error btn-xs flex-1" onClick={()=> setRejectRow(r)} title="رد">
+                      <X className="w-3.5 h-3.5"/> رد
+                    </button>
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
 
         {/* Footer / Pagination */}
-        <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
+        <div className="flex flex-wrap items-center justify_between gap-2 mt-3">
           <div className="text-xs text-base-content/60">
             {(rows?.length || 0) ? (page-1)*PAGE_SIZE + 1 : 0}
             {"–"}
-            {(page-1)*PAGE_SIZE + visibleRows.length}
+            {(page-1)*PAGE_SIZE + (visibleRows?.length || 0)}
             {" از "}
             {total}
           </div>
@@ -477,6 +536,22 @@ export default function AdminSummary(){
           </div>
         </div>
       </div>
+
+      {/* Modals */}
+      {approveRow && (
+        <ApprovePendingModal
+          row={approveRow}
+          onClose={()=> setApproveRow(null)}
+          onConfirm={(body)=> handleApproveConfirm(approveRow, body)}
+        />
+      )}
+      {rejectRow && (
+        <RejectPendingModal
+          row={rejectRow}
+          onClose={()=> setRejectRow(null)}
+          onConfirm={(body)=> handleRejectConfirm(rejectRow, body)}
+        />
+      )}
     </div>
   );
 }

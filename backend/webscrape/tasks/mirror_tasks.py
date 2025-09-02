@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# webscrape/tasks/mirror_tasks.py
 from __future__ import annotations
 
 import logging
@@ -14,7 +13,6 @@ log = logging.getLogger(__name__)
 def detect_partner_update_task(self, partner_item_id: int, gate_on_pending: bool = True):
     """
     اجرای منطق mirror برای یک آیتم همکار (PartnerInventoryItem).
-    معمولاً بعد از ذخیره‌ی آیتم همکار صدا زده می‌شود.
     """
     try:
         detect_partner_update(

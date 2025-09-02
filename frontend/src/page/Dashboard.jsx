@@ -1,7 +1,7 @@
 // همون چیزی که دادی
 import React from "react";
 import { useAuth, useRole } from "../contexts/AuthContext";
-import AdminSummary from "../components/dashboard/AdminSummary";
+import AdminSummary from "../components/dashboard/admin/AdminSummary";
 import VendorSummary from "../components/dashboard/VendorSummary";
 
 export default function Dashboard() {

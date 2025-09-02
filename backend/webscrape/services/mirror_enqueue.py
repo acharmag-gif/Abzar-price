@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-# webscrape/services/mirror_enqueue.py
 from __future__ import annotations
-
 from django.db import transaction
 from django.core.cache import caches
 from webscrape.models import MirrorBinding
@@ -12,7 +10,7 @@ _cache = caches["default"]
 
 def enqueue_detect_after_commit(reference_id: int):
     """
-    بعد از commit تراکنش، اگر binding دارد، یک job سبک (با دیباونس) صف کن.
+    بعد از commit تراکنش، اگر binding دارد، یک job سبک (با دیباونس) صف می‌شود.
     """
     def _enqueue():
         bid = (MirrorBinding.objects
