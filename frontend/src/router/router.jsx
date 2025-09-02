@@ -16,6 +16,11 @@ import ProtectedRoute from "../utils/ProtectedRoute";
 import SelectorConfigPage from "../page/SelectorConfigPage";
 import PartnerInventory from "../page/PartnerInventory";
 
+// میرور (تب‌ها با Outlet)
+import MirrorDashboard from "../components/dashboard/admin/MirrorDashboard";
+import AdminSummary from "../components/dashboard/admin/AdminSummary";
+import MirrorChangeLogs from "../components/dashboard/admin/MirrorChangeLogs";
+
 const router = createBrowserRouter([
   { path: "/login", element: <LoginForm /> },
   { path: "/register", element: <Signup /> },
@@ -28,6 +33,8 @@ const router = createBrowserRouter([
         element: <RootLayout />,
         children: [
           { index: true, element: <Navigate to="dashboard" replace /> },
+
+          // صفحات عمومی پنل
           { path: "dashboard", element: <Dashboard /> },
           { path: "products", element: <Products /> },
           { path: "products/:id", element: <ProductDetail /> },
@@ -35,12 +42,20 @@ const router = createBrowserRouter([
           { path: "settings", element: <Settings /> },
           { path: "settings/SelectorConfig", element: <SelectorConfigPage /> },
           { path: "settings/sites", element: <SitesSettings /> },
-
-          // لیست قیمت شرکت (قدیمی خودت)
           { path: "create-price-list", element: <CompanyPriceList /> },
           { path: "create-price-list/:brandId", element: <CreatePriceList /> },
-
           { path: "PartnerInventory", element: <PartnerInventory /> },
+
+          // داشبورد میرور (زیرمجموعه با Outlet)
+          {
+            path: "admin/mirror",
+            element: <MirrorDashboard />,
+            children: [
+              { index: true, element: <Navigate to="pendings" replace /> },
+              { path: "pendings", element: <AdminSummary /> },
+              { path: "logs", element: <MirrorChangeLogs /> },
+            ],
+          },
         ],
       },
     ],
