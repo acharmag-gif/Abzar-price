@@ -38,7 +38,6 @@ from webscrape.controllers.accounts_controller import (
 )
 from webscrape.controllers.sku_controller import get_reference_by_sku
 from webscrape.controllers.UpdateUserRole_controller import UpdateUserView
-
 from webscrape.controllers.partner_inventory_controller import (
     PartnerInventoryListViewSet,
     PartnerInventoryItemViewSet,
@@ -50,6 +49,8 @@ from webscrape.controllers.mirror_controller import (
     MirrorPendingChangeViewSet,
     MirrorChangeLogViewSet,
 )
+from webscrape.controllers.product_controller import get_filtered_products_controller
+from webscrape.controllers.bulk_operations_controller import BulkUpdateView, TaskStatusView
 
 router = DefaultRouter()
 
@@ -75,12 +76,10 @@ urlpatterns = [
 
     # Products
     path("products-reference/", get_reference_products_controller, name="products_reference"),
-    path("all-products/", get_filtered_products_controller, name="api_products"),
     path("products/<int:pk>/", get_product_detail_controller, name="product_detail"),
     path("products/<int:id>/update-sync/", ProductUpdateSyncByIdAPIView.as_view(), name="product-update-sync-by-id"),
     path("products/update-sync/", ProductUpdateSyncAPIView.as_view(), name="product-update-sync"),
-
-    path("reference-products/<str:sku>/", get_reference_by_sku),
+    path("reference-products/<str:sku>/", get_reference_by_sku, name="reference-by-sku"),
 
     # Scraping
     path("get-woocommerce-products/", woo_controller.WooCommerceSyncAPIView.as_view(), name="sync_wc_products"),
@@ -100,6 +99,13 @@ urlpatterns = [
     path("brands/", get_brands, name="get_brands"),
     path("sites/", SiteListCreateAPIView.as_view(), name="site_list_create"),
     path("sites/<int:pk>/", SiteRetrieveUpdateDestroyAPIView.as_view(), name="site_rud"),
+
+    # Filtered products
+    path("filtered-products/", get_filtered_products_controller.as_view(), name="filtered-products"),
+
+    # Bulk operations
+    path("bulk-update/", BulkUpdateView.as_view(), name="bulk-update"),
+    path("task-status/<str:task_id>/", TaskStatusView.as_view(), name="task-status"),
 
     # Routers (DRF)
     path("", include(router.urls)),

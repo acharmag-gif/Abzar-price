@@ -13,6 +13,8 @@ from django.db import models, transaction
 from django.db.models import UniqueConstraint
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchVectorField
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +199,7 @@ class Product(models.Model):
     use_company_price = models.BooleanField(default=False)
     stock_quantity = models.IntegerField(default=0)
     stock_status = models.CharField(max_length=100, blank=True, null=True)
-
+    search_vector = SearchVectorField(null=True)
     categories = models.ManyToManyField(Category, blank=True)
     brand = models.ForeignKey(Brand, on_delete=models.SET_NULL, null=True, blank=True)
     tags = models.ManyToManyField(Tag, blank=True)
@@ -219,6 +221,7 @@ class Product(models.Model):
         indexes = [
             models.Index(fields=["status"]),
             models.Index(fields=["reference"]),
+            GinIndex(fields=["search_vector"]),
         ]
 
     def __str__(self):
@@ -341,6 +344,7 @@ class CompanyPrice(models.Model):
     )
     price = models.DecimalField(max_digits=15, decimal_places=0)
     carton_count = models.PositiveIntegerField()
+    is_available = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

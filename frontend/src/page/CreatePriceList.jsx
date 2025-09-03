@@ -1,31 +1,28 @@
-import React, {
-  useEffect,
-  useState,
-  useCallback,
-  useRef,
-  useMemo,
-} from "react";
+// -*- coding: utf-8 -*-
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import axios from "../utils/axiosInstance";
 import { useParams, useSearchParams, useNavigate } from "react-router-dom";
 import { Loader2, X } from "lucide-react";
 import ProductTable from "../components/ProductTable";
 
 function CreatePriceList() {
-  const { brandId } = useParams();
+  const { brandId } = useParams(); // مسیرت باید چیزی مثل /create-price-list/:brandId باشد
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const [products, setProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [error, setError] = useState(null);
-  const [searchText, setSearchText] = useState(
-    searchParams.get("search") || ""
-  );
+
+  const [searchText, setSearchText] = useState(searchParams.get("search") || "");
+  const [debouncedSearch, setDebouncedSearch] = useState(searchParams.get("search") || "");
   const [page, setPage] = useState(() => Number(searchParams.get("page")) || 1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalProducts, setTotalProducts] = useState(0);
-  const abortControllerRef = useRef(null);
   const pageSize = 10;
+
+  const abortControllerRef = useRef(null);
+  const mountedRef = useRef(true);
 
   // بارگذاری و بازیابی ویرایش‌ها از localStorage
   const [edits, setEdits] = useState(() => {
@@ -33,102 +30,117 @@ function CreatePriceList() {
     return storedEdits ? JSON.parse(storedEdits) : {};
   });
 
-  // بارگذاری محصولات
+  // دیباونس سرچ (۳۰۰ms)
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchText.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchText]);
+
+  // همگام‌سازی URL با state
+  useEffect(() => {
+    const next = new URLSearchParams();
+    next.set("page", String(page));
+    next.set("search", debouncedSearch || "");
+    setSearchParams(next, { replace: true });
+  }, [page, debouncedSearch, setSearchParams]);
+
   const fetchProducts = useCallback(async () => {
-    if (!brandId) {
+    if (!brandId || isNaN(Number(brandId))) {
       setError("شناسه برند معتبر نیست.");
       setProducts([]);
       setTotalProducts(0);
       return;
     }
 
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-    abortControllerRef.current = new AbortController();
+    // لغو ریکوئست قبلی (در صورت وجود)
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     setLoadingProducts(true);
     setError(null);
 
     try {
-      const { data } = await axios.get("/all-products/", {
-        signal: abortControllerRef.current.signal,
+      const { data } = await axios.get("/products-reference/", {
+        signal: controller.signal,
         params: {
           brand_id: Number(brandId),
           page,
-          ...(searchText.trim() && { search: searchText.trim() }),
+          page_size: pageSize,
+          ...(debouncedSearch && { search: debouncedSearch }),
         },
       });
 
-      setTotalPages(Math.ceil(data.count / pageSize) || 1);
-      setTotalProducts(data.count || 0);
-      setProducts(data.results || []);
+      if (!mountedRef.current) return;
 
-      // مقداردهی carton_count و in_stock
+      const count = Number(data?.count) || 0;
+      const results = Array.isArray(data?.results) ? data.results : [];
+
+      setTotalProducts(count);
+      setTotalPages(Math.max(1, Math.ceil(count / pageSize)));
+      setProducts(results);
+
+      // مقداردهی اولیه‌ی in_stock و carton_count از پاسخ سرور (نال‌سیف)
       setEdits((prev) => {
-        const newEdits = { ...prev };
-        data.results.forEach((product) => {
-          const cartonCount = product.latest_company_price?.carton_count;
-          const isValidCartonCount =
-            cartonCount != null &&
-            cartonCount !== "" &&
-            !isNaN(Number(cartonCount));
+        const next = { ...prev };
+        for (const p of results) {
+          // latest_company_price ممکن است عدد/اُبجکت/تهی باشد؛ نال‌سیف:
+          const latest = p.latest_company_price ?? p.company_prices?.[0] ?? null;
+          const cartonCount = (latest && typeof latest === "object" ? latest.carton_count : undefined);
 
-          newEdits[product.id] = {
-            ...newEdits[product.id],
-            in_stock: product.in_stock ?? false,
+          next[p.id] = {
+            ...next[p.id],
+            in_stock: typeof p.in_stock === "boolean" ? p.in_stock : Boolean(p.stock_status === "instock"),
             carton_count:
-              newEdits[product.id]?.carton_count !== undefined
-                ? newEdits[product.id].carton_count
-                : isValidCartonCount
-                ? String(cartonCount)
-                : "",
+              next[p.id]?.carton_count !== undefined
+                ? next[p.id].carton_count
+                : (cartonCount != null && !isNaN(Number(cartonCount)) ? String(cartonCount) : ""),
           };
-        });
-        localStorage.setItem(`price_list_${brandId}`, JSON.stringify(newEdits));
-        return newEdits;
+        }
+        localStorage.setItem(`price_list_${brandId}`, JSON.stringify(next));
+        return next;
       });
     } catch (err) {
-      if (err.name !== "CanceledError") {
-        setError(err.response?.data?.detail || "خطا در دریافت محصولات");
-        setProducts([]);
-        setTotalProducts(0);
-      }
+      if (err.name === "CanceledError" || err.code === "ERR_CANCELED") return;
+      if (!mountedRef.current) return;
+
+      setError(err.response?.data?.detail || err.message || "خطا در دریافت محصولات");
+      setProducts([]);
+      setTotalProducts(0);
+      setTotalPages(1);
     } finally {
-      setLoadingProducts(false);
+      if (mountedRef.current) setLoadingProducts(false);
     }
-  }, [brandId, page, searchText]);
+  }, [brandId, page, debouncedSearch]);
 
   useEffect(() => {
+    mountedRef.current = true;
     fetchProducts();
-    return () => abortControllerRef.current?.abort();
+    return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+    };
   }, [fetchProducts]);
 
-  // تغییر صفحه و پارامترهای جستجو
+  // تغییر صفحه
   const changePage = useCallback(
     (newPage) => {
       if (newPage < 1 || newPage > totalPages) return;
       setPage(newPage);
-      setSearchParams({ page: newPage.toString(), search: searchText.trim() });
     },
-    [totalPages, searchText, setSearchParams]
+    [totalPages]
   );
 
-  const handleSearchChange = useCallback(
-    (e) => {
-      const val = e.target.value;
-      setSearchText(val);
-      setPage(1);
-      setSearchParams({ page: "1", search: val.trim() });
-    },
-    [setSearchParams]
-  );
+  // هندل سرچ (state و URL با دیباونس همگام می‌شود)
+  const handleSearchChange = useCallback((e) => {
+    setPage(1);
+    setSearchText(e.target.value);
+  }, []);
 
   const clearSearch = useCallback(() => {
     setSearchText("");
     setPage(1);
-    setSearchParams({ page: "1", search: "" });
-  }, [setSearchParams]);
+  }, []);
 
   // تغییر مقدار ویرایش‌ها و ذخیره در localStorage
   const handleEditChange = useCallback(
@@ -138,8 +150,7 @@ function CreatePriceList() {
           ...prev,
           [productId]: {
             ...prev[productId],
-            [field]:
-              field === "in_stock" ? value === "true" || value === true : value,
+            [field]: field === "in_stock" ? value === "true" || value === true : value,
           },
         };
         localStorage.setItem(`price_list_${brandId}`, JSON.stringify(updated));
@@ -149,12 +160,12 @@ function CreatePriceList() {
     [brandId]
   );
 
-  // ستون‌های جدول محصولات
+  // ستون‌های جدول
   const columns = useMemo(
     () => [
       {
         header: "نام محصول",
-        accessor: "name",
+        accessor: "name", // مطمئن شو Serializer این فیلد رو برمی‌گردونه
         className: "text-right w-[30%] font-medium pr-4",
       },
       {
@@ -162,15 +173,10 @@ function CreatePriceList() {
         className: "w-[15%] px-2 text-center",
         render: (product) => {
           const isInStock = edits[product.id]?.in_stock ?? false;
-
           return (
             <span
-              onClick={() =>
-                handleEditChange(product.id, "in_stock", String(!isInStock))
-              }
-              className={`badge cursor-pointer select-none ${
-                isInStock ? "badge-success" : "badge-error"
-              }`}
+              onClick={() => handleEditChange(product.id, "in_stock", String(!isInStock))}
+              className={`badge cursor-pointer select-none ${isInStock ? "badge-success" : "badge-error"}`}
             >
               {isInStock ? "موجود" : "ناموجود"}
             </span>
@@ -186,9 +192,7 @@ function CreatePriceList() {
             min="0"
             className="border border-gray-300 rounded-lg p-1.5 w-full text-left focus:outline-none focus:ring-2 focus:ring-blue-500"
             value={edits[product.id]?.price || ""}
-            onChange={(e) =>
-              handleEditChange(product.id, "price", e.target.value)
-            }
+            onChange={(e) => handleEditChange(product.id, "price", e.target.value)}
             placeholder="قیمت"
           />
         ),
@@ -202,9 +206,7 @@ function CreatePriceList() {
             min="0"
             className="border border-gray-300 rounded-lg p-1.5 w-full text-left focus:outline-none focus:ring-2 focus:ring-blue-500"
             value={edits[product.id]?.carton_count || ""}
-            onChange={(e) =>
-              handleEditChange(product.id, "carton_count", e.target.value)
-            }
+            onChange={(e) => handleEditChange(product.id, "carton_count", e.target.value)}
             placeholder="تعداد"
           />
         ),
@@ -213,11 +215,11 @@ function CreatePriceList() {
     [edits, handleEditChange]
   );
 
-  // ارسال لیست قیمت به سرور
+  // ارسال لیست قیمت
   const handleSubmit = useCallback(async () => {
     const editedProducts = Object.entries(edits).filter(
       ([product_id, val]) =>
-        val.price &&
+        val?.price &&
         !isNaN(Number(val.price)) &&
         products.some((p) => p.id === Number(product_id))
     );
@@ -248,7 +250,7 @@ function CreatePriceList() {
         })
       );
 
-      const errors = results.filter((res) => res.error);
+      const errors = results.filter((r) => r.error);
       if (errors.length) {
         console.error("خطاها:", errors);
         alert("بعضی محصولات با خطا مواجه شدند.");
@@ -258,7 +260,7 @@ function CreatePriceList() {
       alert("لیست قیمت با موفقیت ارسال شد.");
       localStorage.removeItem(`price_list_${brandId}`);
       setEdits({});
-      navigate(`/create-price-list`);
+      navigate(`/create-price-list`); // اگر می‌خوای همین صفحه با برند بماند، تغییر بده
     } catch (err) {
       console.error("خطای کلی:", err);
       alert("خطا در ارسال اطلاعات.");
@@ -303,9 +305,7 @@ function CreatePriceList() {
       )}
 
       {!loadingProducts && products.length > 0 && (
-        <div className="mb-4 text-gray-600 text-sm">
-          {totalProducts} محصول یافت شد
-        </div>
+        <div className="mb-4 text-gray-600 text-sm">{totalProducts} محصول یافت شد</div>
       )}
 
       {products.length > 0 && (

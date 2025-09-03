@@ -4,6 +4,8 @@ from datetime import timedelta
 import environ
 from corsheaders.defaults import default_headers
 from celery.schedules import crontab
+import os
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -27,13 +29,11 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-
     # Third-party
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
-    "django_celery_beat",   # Beat schedule در Postgres
-
+    "django_celery_beat",  # Beat schedule در Postgres
     # Local apps
     "webscrape",
 ]
@@ -41,10 +41,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
-
     # CORS باید قبل از Common/CSRFMiddleware باشد
     "corsheaders.middleware.CorsMiddleware",
-
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -86,7 +84,9 @@ DATABASES = {
 
 # -------- Auth / Passwords --------
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
+    },
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
@@ -175,3 +175,6 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=3, minute=0),  # هر روز 03:00 به وقت تهران
     },
 }
+
+FTS_CONFIG = "persian"  # همون کانفیگ که ساختی (unaccent + simple)
+FTS_MAX_LIMIT = 500

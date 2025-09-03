@@ -1,17 +1,24 @@
+// -*- coding: utf-8 -*-
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "../utils/axiosInstance";
 import { useNavigate } from "react-router-dom";
 import BrandSelector from "../components/BrandSelector";
 import ProductTable from "../components/ProductTable";
 
-// یک تابع کمکی ساده برای فرمت‌دهی اعداد به صورت سه‌رقمی
 const formatNumberWithCommas = (number) => {
-  if (number === null || number === undefined || isNaN(number)) return "";
-  return number.toLocaleString();
+  if (number === null || number === undefined || number === "") return "";
+  const n = Number(number);
+  if (isNaN(n)) return "";
+  try {
+    return n.toLocaleString("fa-IR");
+  } catch {
+    return n.toLocaleString();
+  }
 };
 
 const unformatNumber = (formattedNumber) => {
-  if (typeof formattedNumber !== "string") return formattedNumber;
+  if (formattedNumber === null || formattedNumber === undefined) return "";
+  if (typeof formattedNumber !== "string") return String(formattedNumber);
   return formattedNumber.replace(/,/g, "");
 };
 
@@ -29,11 +36,10 @@ export default function ProductsByBrand() {
   const navigate = useNavigate();
 
   const fetchProducts = useCallback(async () => {
-    if (!brandId) {
+    if (!brandId || isNaN(Number(brandId))) {
       setProducts([]);
       return;
     }
-
     setLoading(true);
     setError(null);
     setIsEditingAll(false);
@@ -41,17 +47,16 @@ export default function ProductsByBrand() {
     setSuccessMessage(null);
 
     try {
-      console.log(`Fetching products for brandId: ${brandId}`);
       const res = await axios.get(`/company-price/brand/${brandId}/`);
-      console.log("Fetch response:", res.data);
-      const productsArray = res.data.products.map((product) => ({
-        id: product.product_id,
-        name: product.product_name,
-        prices: product.prices,
-      }));
+      const productsArray = Array.isArray(res.data?.products)
+        ? res.data.products.map((product) => ({
+            id: product.product_id,
+            name: product.product_name,
+            prices: product.prices, // [0]=جدید، [1]=قدیم
+          }))
+        : [];
       setProducts(productsArray);
     } catch (err) {
-      console.error("Error fetching products:", err);
       setError(
         err.response?.data?.error ||
           err.response?.data?.detail ||
@@ -71,12 +76,11 @@ export default function ProductsByBrand() {
     products.forEach((product) => {
       const priceInfo = product.prices?.[0] || {};
       initialEdits[product.id] = {
-        company_price_id: priceInfo.id || null,
-        price: priceInfo.price || "",
-        carton_count: priceInfo.carton_count || "",
+        company_price_id: priceInfo.id ?? null,
+        price: priceInfo.price ?? "",
+        carton_count: priceInfo.carton_count ?? "",
       };
     });
-    console.log("Initial edits:", initialEdits); // لاگ برای دیباگ
     setEditedProducts(initialEdits);
     setIsEditingAll(true);
     setUpdateError(null);
@@ -104,74 +108,48 @@ export default function ProductsByBrand() {
     setUpdateError(null);
     setSuccessMessage(null);
 
-    // اعتبارسنجی فرانت‌اند
-    const invalidUpdates = Object.entries(editedProducts).filter(
-      ([id, data]) => {
-        const price = parseFloat(unformatNumber(data.price));
-        const cartonCount = parseInt(data.carton_count);
+    // ولیدیشن ساده
+    const invalidUpdates = Object.entries(editedProducts).filter(([id, data]) => {
+      const priceStr = unformatNumber(data.price);
+      const price = parseFloat(priceStr);
+      const hasPrice = priceStr !== "";
+      const cartonCount =
+        data.carton_count === "" ? null : parseInt(String(data.carton_count), 10);
 
-        const hasPrice = !!unformatNumber(data.price);
-        const isPriceInvalid = hasPrice && (isNaN(price) || price <= 0);
-        const isCartonCountInvalid =
-          data.carton_count !== "" && (isNaN(cartonCount) || cartonCount <= 0);
-
-        console.log(`Validating product ${id}:`, {
-          price,
-          cartonCount,
-          isPriceInvalid,
-          isCartonCountInvalid,
-        }); // لاگ برای دیباگ
-
-        return isPriceInvalid || isCartonCountInvalid;
-      }
-    );
+      const isPriceInvalid = hasPrice && (isNaN(price) || price <= 0);
+      const isCartonCountInvalid =
+        data.carton_count !== "" && (isNaN(cartonCount) || cartonCount <= 0);
+      return isPriceInvalid || isCartonCountInvalid;
+    });
 
     if (invalidUpdates.length > 0) {
       setUpdateError(
-        "لطفاً مقادیر قیمت و تعداد را به درستی وارد کنید. قیمت اصلی باید یک عدد مثبت باشد و تعداد در کارتن باید معتبر باشد."
+        "لطفاً مقادیر قیمت و تعداد را به درستی وارد کنید. قیمت باید عدد مثبت باشد و تعداد در کارتن معتبر باشد."
       );
       return;
     }
 
     setIsUpdating(true);
     try {
-      const updates = Object.entries(editedProducts).map(
-        ([productId, data]) => {
-          const payload = {
-            product_id: parseInt(productId),
-            price: parseFloat(unformatNumber(data.price)),
-            carton_count: data.carton_count
-              ? parseInt(data.carton_count)
-              : null,
-          };
+      const updates = Object.entries(editedProducts).map(([productId, data]) => {
+        const payload = {
+          product_id: parseInt(productId, 10),
+          price: data.price === "" ? null : parseFloat(unformatNumber(data.price)),
+          carton_count:
+            data.carton_count === "" ? null : parseInt(String(data.carton_count), 10),
+        };
 
-          console.log(
-            "Sending payload:",
-            payload,
-            "CompanyPrice ID:",
-            data.company_price_id
-          ); // لاگ برای دیباگ
-
-          if (data.company_price_id) {
-            // Use PUT for update if ID exists
-            return axios.put(
-              `/company-price/${data.company_price_id}/`,
-              payload
-            );
-          } else {
-            // Use POST for create if no ID
-            return axios.post("/company-price/", payload);
-          }
+        if (data.company_price_id) {
+          return axios.put(`/company-price/${data.company_price_id}/`, payload);
         }
-      );
+        return axios.post("/company-price/", payload);
+      });
 
-      const responses = await Promise.all(updates);
-      console.log("Save responses:", responses);
+      await Promise.all(updates);
       setSuccessMessage("تغییرات با موفقیت ذخیره شد.");
       await fetchProducts();
       cancelEditingAll();
     } catch (err) {
-      console.error("Bulk update failed:", err);
       const errorMessage =
         err.response?.data?.error ||
         err.response?.data?.detail ||
@@ -183,9 +161,7 @@ export default function ProductsByBrand() {
   };
 
   const goToCreateList = () => {
-    if (brandId) {
-      navigate(`/create-price-list/${brandId}`);
-    }
+    if (brandId) navigate(`/create-price-list/${brandId}`);
   };
 
   const renderPriceInput = (product, field) => (
@@ -197,23 +173,21 @@ export default function ProductsByBrand() {
         handleEditChange(product.id, field, unformatNumber(e.target.value))
       }
       placeholder="0"
+      inputMode="numeric"
     />
   );
 
-  // تغییر اصلی اینجاست: تعداد در کارتن همیشه قابل ویرایش است (disabled حذف شده)
-  const renderCartonCountInput = (product) => {
-    return (
-      <input
-        type="number"
-        className="input input-sm input-bordered w-full text-center dark:bg-gray-700 dark:text-white border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-blue-500"
-        value={editedProducts[product.id]?.carton_count || ""}
-        onChange={(e) =>
-          handleEditChange(product.id, "carton_count", e.target.value)
-        }
-        placeholder="0"
-      />
-    );
-  };
+  // تعداد در کارتن همیشه قابل ویرایش:
+  const renderCartonCountInput = (product) => (
+    <input
+      type="number"
+      className="input input-sm input-bordered w-full text-center dark:bg-gray-700 dark:text-white border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-blue-500"
+      value={editedProducts[product.id]?.carton_count || ""}
+      onChange={(e) => handleEditChange(product.id, "carton_count", e.target.value)}
+      placeholder="0"
+      min={0}
+    />
+  );
 
   const columns = [
     { header: "نام محصول", accessor: "name" },
@@ -236,9 +210,7 @@ export default function ProductsByBrand() {
     {
       header: "تعداد در کارتن",
       render: (product) =>
-        isEditingAll
-          ? renderCartonCountInput(product)
-          : product.prices?.[0]?.carton_count || "ثبت نشده",
+        isEditingAll ? renderCartonCountInput(product) : (product.prices?.[0]?.carton_count ?? "ثبت نشده"),
     },
   ];
 
@@ -265,7 +237,7 @@ export default function ProductsByBrand() {
                   ویرایش همه
                 </button>
                 <button
-                  className="btn btn-accent font-bold rounded-lg px-4 py-2 text-white hover:bg-teal-600 transition-colors dark:bg-teal-500 dark:hover:bg-teal-600 focus:ring-2 focus:ring-teal-500"
+                  className="btn btn-accent font-bold rounded-lg px-4 py-2 text-white hover:bg-teal-600 transition-colors dark:bg-teal-500 dark:hover:bg-teال-600 focus:ring-2 focus:ring-teal-500"
                   onClick={goToCreateList}
                   disabled={!brandId}
                 >
@@ -289,9 +261,7 @@ export default function ProductsByBrand() {
                   onClick={handleBulkSave}
                   disabled={isUpdating}
                 >
-                  <span className={`${isUpdating ? "invisible" : "visible"}`}>
-                    ذخیره همه
-                  </span>
+                  <span className={`${isUpdating ? "invisible" : "visible"}`}>ذخیره همه</span>
                   {isUpdating && (
                     <span className="absolute inset-0 flex items-center justify-center">
                       <svg

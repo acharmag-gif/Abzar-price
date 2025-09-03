@@ -1,39 +1,63 @@
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework import status
+from django.conf import settings
+
 from ..services.product_service import filter_products
 from ..serializers.product_serializers import ProductSerializer
-from ..models import Brand, Site
+from ..models import Site
 
-@api_view(["GET"])
-def get_filtered_products_controller(request):
-    # چک کردن وجود سایت مرجع
-    if not Site.objects.filter(is_reference=True).exists():
-        return Response({"detail": "سایت مرجع یافت نشد."}, status=status.HTTP_404_NOT_FOUND)
 
-    filters = {
-        "brand_id": request.GET.get("brand_id", "").strip() or None,
-        "category": request.GET.get("category", "").strip() or None,
-        "min_price": request.GET.get("min_price", "").strip() or None,
-        "max_price": request.GET.get("max_price", "").strip() or None,
-        "in_stock": request.GET.get("in_stock", "").strip() or None,
-        "search": request.GET.get("search", "").strip() or None,
-        "sku": request.GET.get("sku", "").strip() or None,
-    }
+class get_filtered_products_controller(APIView):
+    pagination_class = PageNumberPagination
 
-    # اعتبارسنجی برند
-    if filters.get("brand_id"):
+    def get(self, request):
+        # وجود سایت مرجع
+        if not Site.objects.filter(is_reference=True).exists():
+            return Response({"detail": "سایت مرجع یافت نشد."}, status=status.HTTP_404_NOT_FOUND)
+
+        filters = request.query_params.dict()
+        qs = filter_products(filters)
+
+        # اگر سرچ داریم: بدون صفحه‌بندی برگردون (با limit اختیاری)
+        search = (filters.get("search") or "").strip()
+        if search:
+            total = qs.count()
+
+            # ?limit=…  (اگر ندی، از FTS_MAX_LIMIT در settings استفاده می‌شه؛ 0 یعنی بدون سقف)
+            def _to_int(v, default=0):
+                try:
+                    return int(v)
+                except Exception:
+                    return default
+
+            user_limit = _to_int(request.GET.get("limit", "0"), 0)
+            env_cap = int(getattr(settings, "FTS_MAX_LIMIT", 0) or 0)
+            effective_limit = user_limit or env_cap or 0
+            if effective_limit > 0:
+                qs = qs[:effective_limit]
+
+            serializer = ProductSerializer(qs, many=True, context={"request": request})
+            return Response({
+                "count": total,
+                "next": None,
+                "previous": None,
+                "results": serializer.data,
+                "limited": bool(effective_limit and total > effective_limit),
+            })
+
+        # اگر سرچ نداریم: نمایش معمولی با صفحه‌بندی
+        paginator = self.pagination_class()
         try:
-            brand_id = int(filters["brand_id"])
-            if not Brand.objects.filter(id=brand_id).exists():
-                return Response({"detail": "برند یافت نشد"}, status=status.HTTP_404_NOT_FOUND)
-        except ValueError:
-            return Response({"detail": "شناسه برند نامعتبر است"}, status=status.HTTP_400_BAD_REQUEST)
+            page_size = int(request.GET.get("page_size", "20"))
+            paginator.page_size = max(1, min(page_size, 100))  # سقف 100
+        except (TypeError, ValueError):
+            paginator.page_size = 20
 
-    products_qs = filter_products(filters)
-    paginator = PageNumberPagination()
-    paginator.page_size = 10
-    result_page = paginator.paginate_queryset(products_qs, request)
-    serializer = ProductSerializer(result_page, many=True)
-    return paginator.get_paginated_response(serializer.data)
+        page = paginator.paginate_queryset(qs, request)
+        serializer = ProductSerializer(page, many=True, context={"request": request})
+        return paginator.get_paginated_response(serializer.data)

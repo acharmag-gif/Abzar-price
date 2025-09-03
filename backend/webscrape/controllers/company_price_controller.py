@@ -6,6 +6,9 @@ from ..models import Product, Brand, CompanyPrice
 from ..services.company_price_service import add_or_update_company_price
 from ..serializers.product_serializers import ProductSerializer
 
+# ✔ تسک سلری را ایمپورت کن
+from webscrape.tasks.company_price_tasks import apply_company_price_to_product
+
 @csrf_exempt
 def add_company_price_view(request):
     if request.method != "POST":
@@ -30,14 +33,18 @@ def add_company_price_view(request):
         price = Decimal(str(price)).quantize(Decimal('1'))
 
         record = add_or_update_company_price(product, price, carton_count_val)
-        
+
+        # ✅ صف‌کردن تسک برای اعمال قیمت شرکت + سینک وو + بازسازی search_vector
+        async_res = apply_company_price_to_product.delay(record.id)
+
         # سریالایز کردن محصول برای بازگشت اطلاعات به‌روز شده
         product.refresh_from_db()
         serializer = ProductSerializer(product)
-        
+
         return JsonResponse({
             "success": True,
             "id": record.id,
+            "task_id": async_res.id,   # ← مفید برای پیگیری
             "product": serializer.data
         }, status=201)
 
@@ -47,6 +54,7 @@ def add_company_price_view(request):
         return JsonResponse({"error": "JSON نامعتبر"}, status=400)
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=400)
+
 
 def get_company_prices_by_brand(request, brand_id):
     if request.method != "GET":
@@ -102,6 +110,7 @@ def get_company_prices_by_brand(request, brand_id):
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=400)
 
+
 @csrf_exempt
 def update_company_price_view(request, company_price_id):
     if request.method != "PUT":
@@ -126,7 +135,10 @@ def update_company_price_view(request, company_price_id):
         price = Decimal(str(price)).quantize(Decimal('1'))
 
         record = add_or_update_company_price(product, price, carton_count_val)
-        
+
+        # ✅ صف‌کردن تسک
+        async_res = apply_company_price_to_product.delay(record.id)
+
         # سریالایز کردن محصول برای بازگشت اطلاعات به‌روز شده
         product.refresh_from_db()
         serializer = ProductSerializer(product)
@@ -135,6 +147,7 @@ def update_company_price_view(request, company_price_id):
             {
                 "success": True,
                 "id": record.id,
+                "task_id": async_res.id,
                 "product": serializer.data
             },
             status=200,
