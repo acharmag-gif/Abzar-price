@@ -4,10 +4,8 @@ from celery import shared_task
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.db import transaction
 
-from webscrape.models import Product
-from webscrape.services.update_product_service import (
-    update_and_sync_product_by_id,
-)
+from webscrape.models import Product, Site, CompanyPrice
+from webscrape.services.update_product_service import update_and_sync_product_by_id
 
 def _q0(v):
     if v is None or v == "": return None
@@ -19,54 +17,65 @@ def _q0(v):
 
 @shared_task(bind=True, autoretry_for=(Exception,), retry_backoff=True, max_retries=3, queue="celery")
 def bulk_update_products(self, product_ids, operation, extra_data=None):
-    """
-    عملیات‌های دسته‌ای روی محصولات، همراه با همگام‌سازی ووکامرس بر اساس سرویس آماده‌ی پروژه.
-    ورودی‌ها:
-      - product_ids: list[int]
-      - operation: one of
-         "zero_company_price", "zero_discount", "read_from_company",
-         "make_instock", "make_outofstock", "sync_woo",
-         "increase_percent", "decrease_percent"
-      - extra_data: dict (برای درصد افزایش/کاهش یا مقادیر اضافه)
-    خروجی: dict با شمارش موفق/ناموفق و لیست خطاها
-    """
     extra_data = extra_data or {}
     ok_count = 0
     errors = []
     results = []
 
-    for pid in product_ids:
+    site_id = extra_data.get("site_id")
+    site = None
+    if site_id:
         try:
-            p = Product.objects.select_related("site").get(id=pid)
+            site = Site.objects.get(id=int(site_id))
+        except Exception:
+            return {"requested": len(product_ids), "success": 0, "failed": len(product_ids),
+                    "errors": [{"error": "site_id نامعتبر"}], "results": [], "operation": operation}
+    if site is None:
+        try:
+            site = Site.objects.get(is_reference=True)
+        except Site.DoesNotExist:
+            return {"requested": len(product_ids), "success": 0, "failed": len(product_ids),
+                    "errors": [{"error": "سایت مرجع موجود نیست"}], "results": [], "operation": operation}
+
+    ref_ids = set(Product.objects.filter(site=site, id__in=product_ids).values_list("id", flat=True))
+    blocked = [pid for pid in product_ids if pid not in ref_ids]
+
+    def _find_source_company_price_by_sku(sku: str, from_site_id: int):
+        if not sku: return None
+        try:
+            src = Product.objects.select_related("site").get(site_id=from_site_id, sku=sku)
+        except Product.DoesNotExist:
+            return None
+        cp = CompanyPrice.objects.filter(product=src).order_by("-created_at").values("id", "price", "is_available").first()
+        return cp
+
+    for pid in product_ids:
+        if pid not in ref_ids:
+            errors.append({"product_id": pid, "error": "متعلق به سایت انتخابی نیست"})
+            continue
+
+        try:
+            p = Product.objects.select_related("site").get(id=pid, site=site)
         except Product.DoesNotExist:
             errors.append({"product_id": pid, "error": "محصول یافت نشد"})
             continue
 
         payload = {}
-
         try:
             if operation == "zero_company_price":
-                # خاموش کردن استفاده از قیمت شرکت و صفر کردن قیمت‌ها
-                payload.update({
-                    "use_company_price": False,
-                    "regular_price": 0,
-                    "sale_price": None,
-                    "discount_percent": 0,
-                })
+                # صفر کردن رکورد آخر شرکت
+                last_cp = CompanyPrice.objects.filter(product=p).order_by("-created_at").first()
+                if last_cp:
+                    last_cp.price = Decimal("0")
+                    last_cp.save(update_fields=["price"])
+                # همزمان فیلدهای محصول را به‌روزرسانی اختیاری (نه اجباری)
+                payload.update({"use_company_price": False})
 
             elif operation == "zero_discount":
-                # حذف تخفیف؛ sale_price می‌شود None و درصد تخفیف 0
-                payload.update({
-                    "discount_percent": 0,
-                    "sale_price": None,
-                })
+                payload.update({"discount_percent": 0, "sale_price": None})
 
             elif operation == "read_from_company":
-                # از آخرین CompanyPrice بخوان و use_company_price=True
-                payload.update({
-                    "use_company_price": True,
-                    # regular_price توسط سرویس از company price ست می‌شود
-                })
+                payload.update({"use_company_price": True})
 
             elif operation == "make_instock":
                 qty = extra_data.get("stock_quantity")
@@ -75,45 +84,49 @@ def bulk_update_products(self, product_ids, operation, extra_data=None):
                     if qty <= 0: qty = 1
                 except Exception:
                     qty = p.stock_quantity or 1
-                payload.update({
-                    "stock_status": "instock",
-                    "stock_quantity": qty,
-                })
+                payload.update({"stock_status": "instock", "stock_quantity": qty})
 
             elif operation == "make_outofstock":
-                payload.update({
-                    "stock_status": "outofstock",
-                    "stock_quantity": 0,
-                })
+                payload.update({"stock_status": "outofstock", "stock_quantity": 0})
 
             elif operation == "sync_woo":
-                # بدون تغییر قیمتی؛ فقط سینک با همان مقادیر فعلی
                 payload.update({})
 
             elif operation in ("increase_percent", "decrease_percent"):
-                # تغییر درصد تخفیف نسبت به مقدار فعلی
                 delta = _q0(extra_data.get("percent"))
                 if delta is None:
                     raise ValueError("percent در extra_data الزامی است")
-                # discount جدید = فعلی ± delta، سپس سرویس خودش sale را محاسبه می‌کند
-                current = p.discount_percent or Decimal("0")
+                current = (p.discount_percent or Decimal("0"))
                 new_dp = current + (delta if operation == "increase_percent" else -delta)
-                # بقیه‌ی منطق clamp داخل سرویس هست
-                payload.update({
-                    "discount_percent": new_dp,
-                })
+                payload.update({"discount_percent": new_dp})
+
+            elif operation == "copy_company_price":
+                from_site_id = int(extra_data.get("from_site_id") or 0)
+                if not from_site_id:
+                    raise ValueError("from_site_id الزامی است")
+                src_cp = _find_source_company_price_by_sku(p.sku, from_site_id)
+                if not src_cp or not src_cp.get("price"):
+                    raise ValueError("قیمت شرکت در سایت مبدا یافت نشد")
+                company_price_val = Decimal(str(src_cp["price"]))
+                write_to = (extra_data.get("write_to") or "regular").lower()
+                if write_to == "sale":
+                    payload.update({"sale_price": company_price_val})
+                else:
+                    payload.update({"regular_price": company_price_val})
+                if extra_data.get("set_use_company_price") is True:
+                    payload.update({"use_company_price": True})
 
             else:
                 raise ValueError("عملیات نامعتبر")
 
-            # اجرای اتمیک به ازای هر محصول
             with transaction.atomic():
-                res = update_and_sync_product_by_id(product_id=p.id, data=payload, user=None)
-                if not res.get("success"):
-                    errors.append({"product_id": pid, "error": res.get("error") or res})
-                else:
-                    ok_count += 1
-                    results.append({"product_id": pid, "ok": True})
+                if payload:
+                    res = update_and_sync_product_by_id(product_id=p.id, data=payload, user=None)
+                    if not res.get("success"):
+                        errors.append({"product_id": pid, "error": res.get("error") or res})
+                        continue
+                ok_count += 1
+                results.append({"product_id": pid, "ok": True})
 
         except Exception as e:
             errors.append({"product_id": pid, "error": str(e)})
@@ -122,6 +135,7 @@ def bulk_update_products(self, product_ids, operation, extra_data=None):
         "requested": len(product_ids),
         "success": ok_count,
         "failed": len(errors),
+        "blocked": blocked,
         "errors": errors,
         "results": results,
         "operation": operation,

@@ -1,71 +1,134 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
-
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Iterable
 import re
 
 from django.db.models import (
-    Q,
-    F,
-    Subquery,
-    OuterRef,
-    Case,
-    When,
-    Value,
-    BooleanField,
-    QuerySet,
+    Q, F, Subquery, OuterRef, Case, When, Value,
+    BooleanField, QuerySet, IntegerField, Func, DecimalField
 )
-from django.contrib.postgres.search import SearchQuery, SearchRank
+from django.db.models.functions import Coalesce, Lower
 from django.conf import settings
+from django.contrib.postgres.search import SearchQuery, SearchRank, SearchVector
 
 from ..models import Product, Site, CompanyPrice
-
 
 # ---------- helpers ----------
 def _s(v: Optional[str]) -> str:
     return (v or "").strip()
 
-def _as_int(v: Optional[str]) -> Optional[int]:
+def _as_list(v: Optional[str]) -> list[str]:
     s = _s(v)
-    if not s:
-        return None
-    try:
-        return int(s)
-    except (ValueError, TypeError):
-        return None
+    return [x.strip() for x in s.split(",") if x.strip()] if s else []
 
-def _choice(v: Optional[str], allowed: set[str]) -> Optional[str]:
+def _choice(v: Optional[str], allowed: Iterable[str]) -> Optional[str]:
     s = _s(v).lower()
-    return s if s in allowed else None
+    return s if s in set(allowed) else None
 
 _DIGIT_MAP = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 def _normalize_query(q: str) -> str:
-    # اعداد فارسی/عربی → انگلیسی + حذف نویز
     q = (q or "").translate(_DIGIT_MAP)
     q = re.sub(r"[^\w\s\-\.]", " ", q, flags=re.UNICODE)
     return " ".join(q.split())
 
+class Unaccent(Func):
+    function = "unaccent"
+    arity = 1
+
+def _build_precise_tsquery(search_raw: str) -> Optional[SearchQuery]:
+    terms = re.findall(r"[\w\-\.]+", search_raw, flags=re.UNICODE)
+    parts = [f"{t}:*" for t in terms if len(t) >= 2]
+    if not parts:
+        return None
+    raw = " & ".join(parts)
+    cfg = getattr(settings, "FTS_CONFIG", "persian")
+    return SearchQuery(raw, search_type="raw", config=cfg)
+
+def _get_base_qs_by_site(site_id: Optional[int]) -> QuerySet[Product]:
+    if site_id:
+        try:
+            s = Site.objects.get(id=site_id)
+        except Site.DoesNotExist:
+            return Product.objects.none()
+        return Product.objects.filter(site=s)
+    try:
+        s = Site.objects.get(is_reference=True)
+    except Site.DoesNotExist:
+        return Product.objects.none()
+    return Product.objects.filter(site=s)
+
+def _model_field_names(model):
+    return {f.name for f in model._meta.get_fields() if hasattr(f, "attname")}
+
+def _existing_fields(model, candidates: tuple[str, ...]) -> tuple[str, ...]:
+    names = _model_field_names(model)
+    return tuple(f for f in candidates if f in names)
+
+def _coalesce_prices(model, *fields: str) -> Coalesce:
+    existing = _existing_fields(model, fields)
+    if not existing:
+        return Coalesce(Value(0), output_field=DecimalField(max_digits=14, decimal_places=2))
+    args = [F(f) for f in existing]
+    return Coalesce(*args, Value(0), output_field=DecimalField(max_digits=14, decimal_places=2))
+
+LIST_PRICE_CANDIDATES = ("regular_price", "list_price", "price")
+SALE_PRICE_CANDIDATES = ("sale_price", "final_price")
+
+# سورت امن (برای multi-sort):
+ALLOWED_SORT_FIELDS = {
+    "id": F("id"),
+    "name": Lower(Unaccent(F("name"))),
+    "brand": Lower(Unaccent(F("brand__name"))),
+    "regular_price": F("_list_price"),
+    "sale_price": F("_sale_price"),
+    "company_price": F("latest_company_price"),
+    "discount_percent": F("discount_percent"),
+    "stock_status": F("stock_status"),
+    "site": Lower(Unaccent(F("site__name"))),
+}
+
+def _parse_multi_sort(filters: Dict[str, Any]) -> list[F]:
+    """
+    پشتیبانی از پارامتر sort به فرم:
+      sort=field:asc,field2:desc,field3:asc
+    اگر نبود، از sort_by + order قدیمی پشتیبانی می‌کنیم.
+    """
+    sort_param = _s(filters.get("sort"))
+    orderings = []
+    if sort_param:
+        parts = [p.strip() for p in sort_param.split(",") if p.strip()]
+        for p in parts:
+            if ":" in p:
+                field, dirn = p.split(":", 1)
+                field = field.strip()
+                dirn = (dirn.strip() or "asc").lower()
+            else:
+                field, dirn = p.strip(), "asc"
+            expr = ALLOWED_SORT_FIELDS.get(field)
+            if not expr:
+                continue
+            orderings.append(expr.asc(nulls_first=True) if dirn == "asc" else expr.desc(nulls_last=True))
+
+    if not orderings:
+        sort_by = _s(filters.get("sort_by")) or "id"
+        order = _choice(filters.get("order"), {"asc", "desc"}) or "desc"
+        expr = ALLOWED_SORT_FIELDS.get(sort_by, F("id"))
+        orderings = [expr.asc(nulls_first=True) if order == "asc" else expr.desc(nulls_last=True)]
+    return orderings
 
 def filter_products(filters: Dict[str, Any]) -> QuerySet[Product]:
     filters = filters or {}
+    # سایت
+    site_id = None
+    try:
+        site_id = int(str(filters.get("site_id") or "").strip() or 0) or None
+    except Exception:
+        site_id = None
 
-    # ---- تعیین دامنهٔ داده‌ها (reference_only) ----
-    # اگر درخواستی برای جستجو هست، پیش‌فرض رو روی کل دیتابیس می‌گذاریم (reference_only=0)
-    search_raw = _normalize_query(filters.get("search", ""))
-    reference_only = filters.get("reference_only")
-    if search_raw and reference_only is None:
-        reference_only = "0"  # جستجو روی کل دیتابیس
-
-    ref_only = _choice(reference_only, {"0", "1"})
-    if ref_only == "1":
-        try:
-            reference_site = Site.objects.get(is_reference=True)
-        except Site.DoesNotExist:
-            return Product.objects.none()
-        base_qs = Product.objects.filter(site=reference_site)
-    else:
-        base_qs = Product.objects.all()
+    base_qs = _get_base_qs_by_site(site_id)
+    if not base_qs.exists():
+        return Product.objects.none()
 
     qs = (
         base_qs.select_related("brand", "site")
@@ -73,99 +136,109 @@ def filter_products(filters: Dict[str, Any]) -> QuerySet[Product]:
         .annotate(
             latest_company_price=Subquery(
                 CompanyPrice.objects.filter(product=OuterRef("pk"))
-                .order_by("-created_at")
-                .values("price")[:1]
+                .order_by("-created_at").values("price")[:1]
             ),
             latest_company_available=Subquery(
                 CompanyPrice.objects.filter(product=OuterRef("pk"))
-                .order_by("-created_at")
-                .values("is_available")[:1]
+                .order_by("-created_at").values("is_available")[:1]
             ),
             has_company_price=Case(
                 When(latest_company_price__gt=0, then=Value(True)),
-                default=Value(False),
-                output_field=BooleanField(),
+                default=Value(False), output_field=BooleanField(),
+            ),
+            _list_price=_coalesce_prices(Product, *LIST_PRICE_CANDIDATES),
+            _sale_price=_coalesce_prices(Product, *SALE_PRICE_CANDIDATES),
+            has_list_price=Case(
+                When(_list_price__gt=0, then=Value(True)),
+                default=Value(False), output_field=BooleanField(),
+            ),
+            has_sale_price=Case(
+                When(_sale_price__gt=0, then=Value(True)),
+                default=Value(False), output_field=BooleanField(),
             ),
         )
     )
 
-    # ----- فیلترها -----
-    list_price_filter = _choice(filters.get("list_price"), {"instock", "outofstock"})
-    if list_price_filter == "instock":
-        qs = qs.filter(latest_company_price__gt=0)
-    elif list_price_filter == "outofstock":
-        qs = qs.filter(Q(latest_company_price__lte=0) | Q(latest_company_price__isnull=True))
+    # فیلترها
+    # قیمت همکار/شرکت (alias)
+    company_price = _choice(filters.get("company_price"), {"all", "with", "without"})
+    colleague_price = _choice(filters.get("colleague_price"), {"all", "with", "without"})  # NEW alias
+    eff_cp = colleague_price or company_price
+    if eff_cp == "with":
+        qs = qs.filter(has_company_price=True)
+    elif eff_cp == "without":
+        qs = qs.filter(has_company_price=False)
 
-    partner_filter = _choice(filters.get("partner_price"), {"with_price", "without_price"})
-    if partner_filter == "with_price":
-        qs = qs.filter(reference__partner_items__regular_price__gt=0)
-    elif partner_filter == "without_price":
-        qs = qs.filter(Q(reference__partner_items__regular_price=0) | Q(reference__partner_items__isnull=True))
+    sale_price = _choice(filters.get("sale_price"), {"all", "with", "without"})
+    if sale_price == "with":
+        qs = qs.filter(has_sale_price=True)
+    elif sale_price == "without":
+        qs = qs.filter(has_sale_price=False)
 
-    sale_filter = _choice(filters.get("sale_price"), {"with_sale", "without_sale"})
-    if sale_filter == "with_sale":
-        qs = qs.filter(sale_price__gt=0)
-    elif sale_filter == "without_sale":
-        qs = qs.filter(Q(sale_price__lte=0) | Q(sale_price__isnull=True))
-
-    stock_site_filter = _choice(filters.get("stock_site"), {"instock", "outofstock"})
-    if stock_site_filter == "instock":
+    site_stock = _choice(filters.get("site_stock"), {"all", "in", "out"})
+    if site_stock == "in":
         qs = qs.filter(stock_status="instock")
-    elif stock_site_filter == "outofstock":
+    elif site_stock == "out":
         qs = qs.filter(stock_status="outofstock")
 
-    stock_company_filter = _choice(filters.get("stock_company"), {"instock", "outofstock"})
-    if stock_company_filter == "instock":
-        qs = qs.filter(latest_company_available=True, latest_company_price__gt=0)
-    elif stock_company_filter == "outofstock":
-        qs = qs.filter(
-            Q(latest_company_available=False)
-            | Q(latest_company_price__lte=0)
-            | Q(latest_company_available__isnull=True)
-        )
+    company_stock = _choice(filters.get("company_stock"), {"all", "in", "out"})
+    if company_stock == "in":
+        qs = qs.filter(latest_company_available=True)
+    elif company_stock == "out":
+        qs = qs.filter(Q(latest_company_available=False) | Q(latest_company_available__isnull=True))
 
-    brand_id = _as_int(filters.get("brand_id"))
-    if brand_id:
-        qs = qs.filter(brand_id=brand_id)
+    # برند/دسته
+    brand_ids = [int(x) for x in _as_list(filters.get("brand_ids")) if x.isdigit()]
+    if brand_ids:
+        qs = qs.filter(brand_id__in=brand_ids)
 
-    category_slug = _s(filters.get("category_slug")) or _s(filters.get("category"))
-    if category_slug:
-        qs = qs.filter(categories__slug=category_slug)
+    brand_q = _s(filters.get("brand"))
+    if brand_q:
+        qs = qs.filter(brand__name__icontains=brand_q)
 
-    # ---------- Search (FA/EN) with prefix + fallback ----------
-    config = getattr(settings, "FTS_CONFIG", "persian")
+    category_ids = [int(x) for x in _as_list(filters.get("category_ids")) if x.isdigit()]
+    if category_ids:
+        qs = qs.filter(categories__id__in=category_ids)
+
+    # سرچ
+    search_raw = _normalize_query(filters.get("search", ""))
     if search_raw:
-        terms = re.findall(r"[\w\-\.]+", search_raw, flags=re.UNICODE)
-
-        # FTS (prefix)
-        sq = None
-        if terms:
-            ts_raw = " & ".join(f"{t}:*" for t in terms if len(t) >= 2)
-            if ts_raw:
-                sq = SearchQuery(ts_raw, search_type="raw", config=config)
-
-        # fallback برای اعداد/کلمات کوتاه/جدا از ایندکس
+        cfg = getattr(settings, "FTS_CONFIG", "persian")
+        tsq = _build_precise_tsquery(search_raw)
         fb = Q()
-        for t in terms:
+        for t in re.findall(r"[\w\-\.]+", search_raw, flags=re.UNICODE):
             if len(t) >= 2:
-                fb |= (
-                    Q(name__icontains=t)
-                    | Q(sku__icontains=t)
-                    | Q(brand__name__icontains=t)
-                    | Q(categories__name__icontains=t)
-                    | Q(tags__name__icontains=t)
-                )
+                fb &= Q(name__icontains=t)
 
-        if sq is not None:
-            qs = qs.annotate(rank=SearchRank(F("search_vector"), sq)).filter(Q(search_vector=sq) | fb).order_by("-rank", "-id")
+        name_sv = SearchVector(Unaccent(F("name")), config=cfg)
+        match_qs = base_qs
+        if tsq is not None:
+            match_qs = (
+                match_qs.annotate(_sv=name_sv, _rank=SearchRank(F("_sv"), tsq))
+                .filter(Q(_sv=tsq) | fb).order_by("-_rank", "-id")
+            )
         else:
-            qs = qs.filter(fb).order_by("-id")
+            match_qs = match_qs.filter(fb).order_by("-id")
 
-    # ---------- مرتب‌سازی وقتی search نداریم ----------
-    else:
-        sort_by = _s(filters.get("sort_by")) or "-id"
-        order = _choice(filters.get("order"), {"asc", "desc"}) or "desc"
-        sort_field = sort_by.lstrip("-") if order == "asc" else f"-{sort_by.lstrip('-')}"
-        qs = qs.order_by(sort_field)
+        cap = int(getattr(settings, "FTS_MAX_LIMIT", 200) or 200)
+        match_ids = list(match_qs.values_list("id", flat=True)[:cap])
+        if not match_ids:
+            return Product.objects.none()
 
-    return qs.distinct()
+        preserved = Case(
+            *[When(id=pid, then=pos) for pos, pid in enumerate(match_ids)],
+            output_field=IntegerField(),
+        )
+        return qs.filter(id__in=match_ids).order_by(preserved).distinct()
+
+    # سورت چند ستونه
+    orderings = _parse_multi_sort(filters)
+    return qs.order_by(*orderings).distinct()
+
+
+def get_filtered_ids(filters: Dict[str, Any], hard_cap: int = 200000) -> list[int]:
+    qs = filter_products(filters).only("id")
+    count = qs.count()
+    if count > hard_cap:
+        return list(qs.values_list("id", flat=True)[:hard_cap])
+    return list(qs.values_list("id", flat=True))

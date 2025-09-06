@@ -177,4 +177,4 @@ CELERY_BEAT_SCHEDULE = {
 }
 
 FTS_CONFIG = "persian"  # همون کانفیگ که ساختی (unaccent + simple)
-FTS_MAX_LIMIT = 500
+FTS_MAX_LIMIT = 200
