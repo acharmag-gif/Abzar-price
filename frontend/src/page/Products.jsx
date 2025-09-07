@@ -8,13 +8,9 @@ import ProductRowExpandable from "../components/ProductRowExpandable";
 import {
   Pencil,
   ChartSpline,
-  ArrowUp,
-  ArrowDown,
-  Minus,
   X,
   Check,
   Search,
-  ChevronDown,
 } from "lucide-react";
 import { formatPrice } from "../utils/formatPrice";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +20,12 @@ import BulkActions from "../components/products/BulkActions";
 import SitePicker from "../components/products/SitePicker";
 
 import toast, { Toaster } from "react-hot-toast";
+
+// 🔹 قطعات استخراج‌شده
+import SortHeader from "../components/products/table/SortHeader";
+import StatusBadge from "../components/products/table/StatusBadge";
+import SkeletonRow from "../components/products/table/SkeletonRow";
+import SelectCompact from "../components/products/SelectCompact";
 
 const UPDATE_SYNC_URL = (id) => `/products/${id}/update-sync/`;
 const BULK_URL = "/products/bulk/";
@@ -39,53 +41,6 @@ function useDebouncedValue(value, delay = 500) {
 }
 
 const cycleDir = (d) => (d === "none" ? "asc" : d === "asc" ? "desc" : "none");
-const SortIcon = ({ dir }) => (
-  <span className={`transition-transform duration-200 ${dir !== "none" ? "scale-110" : ""}`}>
-    {dir === "asc" ? <ArrowUp className="w-4 h-4" /> : dir === "desc" ? <ArrowDown className="w-4 h-4" /> : <Minus className="w-4 h-4 opacity-60" />}
-  </span>
-);
-
-function SortHeader({ label, field, sorts, toggleSortField }) {
-  const current = sorts.find((s) => s.field === field);
-  const dir = current ? current.dir : "none";
-  return (
-    <button
-      className={`inline-flex items-center gap-1 text-sm font-semibold ${
-        dir !== "none" ? "text-blue-500" : "text-gray-700"
-      } hover:text-blue-600 transition-colors duration-200`}
-      onClick={() => toggleSortField(field)}
-      title="مرتب‌سازی چندستونه (asc→desc→none)"
-    >
-      <span className="line-clamp-1">{label}</span> <SortIcon dir={dir} />
-    </button>
-  );
-}
-
-function StatusBadge({ status }) {
-  return status === "instock" ? (
-    <span className="inline-flex items-center rounded-lg bg-green-100 text-green-800 px-2 py-0.5 text-xs border border-green-200">موجود</span>
-  ) : (
-    <span className="inline-flex items-center rounded-lg bg-red-100 text-red-800 px-2 py-0.5 text-xs border border-red-200">ناموجود</span>
-  );
-}
-
-function SkeletonRow() {
-  return (
-    <tr className="border-b border-gray-200 animate-pulse">
-      <td className="text-center px-1 py-2"><div className="w-4 h-4 bg-gray-200 rounded mx-auto" /></td>
-      <td className="text-center px-1 py-2 sm:hidden"><div className="w-6 h-6 bg-gradient-to-r from-gray-200 to-gray-300 rounded-md mx-auto" /></td>
-      <td className="px-2 py-2"><div className="h-4 bg-gray-200 rounded w-3/4" /></td>
-      <td className="text-right px-2 py-2"><div className="h-4 bg-gray-200 rounded w-1/2" /></td>
-      <td className="text-right px-2 py-2 hidden sm:table-cell"><div className="h-4 bg-gray-200 rounded w-1/2" /></td>
-      <td className="text-right px-2 py-2 hidden sm:table-cell"><div className="h-4 bg-gray-200 rounded w-1/2" /></td>
-      <td className="text-right px-2 py-2"><div className="h-4 bg-gray-200 rounded w-1/2" /></td>
-      <td className="text-right px-2 py-2 hidden sm:table-cell"><div className="h-4 bg-gray-200 rounded w-1/2" /></td>
-      <td className="text-center px-2 py-2"><div className="h-4 bg-gray-200 rounded w-1/2 mx-auto" /></td>
-      <td className="px-1 py-2 text-center"><div className="w-7 h-7 bg-gray-200 rounded-full mx-auto" /></td>
-      <td className="px-1 py-2 text-center"><div className="w-7 h-7 bg-gray-200 rounded-full mx-auto" /></td>
-    </tr>
-  );
-}
 
 export default function Products() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -93,7 +48,6 @@ export default function Products() {
   const searchQuery = searchParams.get("search") || "";
   const isSearching = searchQuery.trim().length >= 2;
 
-  // --- helper: reset page to 1 on any filter/sort/site change ---
   const resetPage = useCallback(() => {
     setSearchParams((prev) => {
       const n = new URLSearchParams(prev);
@@ -130,7 +84,7 @@ export default function Products() {
       }
       return next;
     });
-    resetPage(); // ← reset to page 1 on sort change
+    resetPage();
   };
 
   const [siteId, setSiteId] = useState(searchParams.get("site_id") || null);
@@ -154,7 +108,6 @@ export default function Products() {
   const headerCheckboxRef = useRef(null);
 
   const [expandedRow, setExpandedRow] = useState(null);
-
   const queryClient = useQueryClient();
 
   const { data: userData } = useQuery({
@@ -203,7 +156,7 @@ export default function Products() {
     if (sorts?.length) params.set("sort", sorts.map((x) => `${x.field}:${x.dir}`).join(","));
     const trimmed = debouncedSearchText.trim();
     if (trimmed.length >= 2) {
-      params.set("name", trimmed); // backend alias: name → search
+      params.set("search", trimmed);     // ← تغییر ضروری
       params.set("limit", String(SEARCH_LIMIT));
     } else {
       params.set("page", page.toString());
@@ -255,12 +208,10 @@ export default function Products() {
     onError: () => toast.error("دریافت محصولات با خطا مواجه شد", { icon: <X className="w-5 h-5" /> }),
   });
 
-  // sync URL with params
   useEffect(() => {
     setSearchParams(buildParams(), { replace: true });
   }, [buildParams, setSearchParams]);
 
-  // اگر حالت سرچ فعال/غیرفعال شد، صفحه را 1 کن تا بازگشت از سرچ تجربه بهتری بدهد
   const prevIsSearchingRef = useRef(isSearching);
   useEffect(() => {
     if (prevIsSearchingRef.current !== isSearching) {
@@ -271,6 +222,8 @@ export default function Products() {
 
   const results = data?.results || [];
   const totalCount = data?.count ?? results.length;
+
+  // انتخاب‌ها
   const pageAllChecked = results.length > 0 && results.every((p) => selectedIds.has(p.id));
   const pageSomeChecked = results.some((p) => selectedIds.has(p.id)) && !pageAllChecked;
 
@@ -343,7 +296,9 @@ export default function Products() {
   const openModal = (product) => setSelectedProduct(product);
   const closeModal = () => setSelectedProduct(null);
 
-  const blockNonReference = !!siteId && !isReferenceSite;
+  // 🔸 طبق نیاز تازه: جدول همیشه رندر می‌شود (بک‌اند داده را محدود می‌کند)
+  const blockNonReference = false;
+
   const showPager = !isSearching;
 
   const isFilterDefault =
@@ -356,7 +311,6 @@ export default function Products() {
     categoryIds.length === 0 &&
     searchText === "";
 
-  // ------- shared onChange that also resets page & clears selection -------
   const applyFilter = useCallback((setter) => (val) => {
     setter(val);
     clearSelection();
@@ -627,7 +581,16 @@ export default function Products() {
                   setSearchParams(new URLSearchParams({ ...(siteId ? { site_id: siteId } : {}), page: "1" }), { replace: true });
                   toast.success("فیلترها ریست شدند", { icon: <Check className="w-5 h-5 text-green-600" /> });
                 }}
-                disabled={isFilterDefault}
+                disabled={
+                  companyPrice === "all" &&
+                  colleaguePrice === "all" &&
+                  salePrice === "all" &&
+                  siteStock === "all" &&
+                  companyStock === "all" &&
+                  brandIds.length === 0 &&
+                  categoryIds.length === 0 &&
+                  searchText === ""
+                }
                 title="ریست فیلترها"
               >
                 <X size={14} className="md:w-4 md:h-4" /> ریست فیلترها
@@ -643,15 +606,6 @@ export default function Products() {
           </div>
           <BulkActions disabled={false} count={selectionMode === "all" ? totalCount : selectedIds.size} onRun={doBulk} sites={sites} currentSiteId={siteId} />
           <div className="flex-1" />
-          {sites?.length ? (
-            <div className="min-w-[180px] sm:min-w-[220px]">
-              <SitePicker
-                sites={sites}
-                value={siteId || (sites.find((s) => s.is_reference)?.id ?? sites[0]?.id)}
-                onChange={(v) => { setSiteId(v); clearSelection(); resetPage(); }}
-              />
-            </div>
-          ) : null}
           {results.length > 0 && selectionMode !== "all" && selectedIds.size > 0 && totalCount > selectedIds.size && (
             <button
               className="btn btn-outline btn-sm rounded-lg border-blue-500 text-blue-500 hover:bg-blue-50 hover:border-blue-600 transition-all duration-200"
@@ -666,56 +620,47 @@ export default function Products() {
           </button>
         </div>
 
-        {/* هشدار سایت غیرمرجع */}
-        {blockNonReference && (
-          <div className="alert alert-warning rounded-xl border border-yellow-200 bg-yellow-50 text-yellow-800 mb-3 text-sm font-medium shadow-md">
-            <span>برای سایت غیرمرجع، نمایش و فیلتر محصولات غیرفعال است.</span>
-          </div>
-        )}
-
         {/* جدول */}
-        {!blockNonReference && (
-          <div className="bg-white rounded-xl border border-gray-200 shadow-md overflow-hidden min-h-[500px]">
-            {isLoading ? (
-              <div className="overflow-y-auto max-h-[calc(100vh-350px)]">
-                <table className="table w-full text-sm min-w-[800px]">
-                  <thead className="bg-gray-50 text-gray-700 sticky top-0 z-20 border-b-2 border-gray-200">
-                    <tr>{columns.map((col, idx) => (<th key={idx} className={`py-3 px-2 text-right align-middle ${col.className || ""}`}>{col.header}</th>))}</tr>
-                  </thead>
-                  <tbody>{Array(5).fill().map((_, i) => <SkeletonRow key={i} />)}</tbody>
-                </table>
-              </div>
-            ) : isError ? (
-              <div className="alert alert-error rounded-none m-0 bg-red-50 text-red-600 border-red-200">دریافت محصولات با خطا مواجه شد</div>
-            ) : results.length === 0 ? (
-              <div className="text-center py-12 text-gray-500 text-sm">موردی یافت نشد</div>
-            ) : (
-              <div className="overflow-y-auto max-h-[calc(100vh-350px)]">
-                <table className="table w-full text-sm min-w-[800px]">
-                  <thead className="bg-gray-50 text-gray-700 sticky top-0 z-20 border-b-2 border-gray-200">
-                    <tr>{columns.map((col, idx) => (<th key={idx} className={`py-3 px-2 text-right align-middle ${col.className || ""} border-r border-gray-200 last:border-r-0`}>{col.header}</th>))}</tr>
-                  </thead>
-                  <tbody>
-                    {results.map((p, idx) => (
-                      <ProductRowExpandable
-                        key={p.id}
-                        product={p}
-                        columns={columns}
-                        expandedRow={expandedRow}
-                        setExpandedRow={setExpandedRow}
-                        openModal={openModal}
-                        className={idx % 2 === 0 ? "bg-gray-50" : "bg-white"}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
+        <div className="bg-white rounded-xl border border-gray-200 shadow-md overflow-hidden min-h-[500px]">
+          {isLoading ? (
+            <div className="overflow-y-auto max-h-[calc(100vh-350px)]">
+              <table className="table w-full text-sm min-w-[800px]">
+                <thead className="bg-gray-50 text-gray-700 sticky top-0 z-20 border-b-2 border-gray-200">
+                  <tr>{columns.map((col, idx) => (<th key={idx} className={`py-3 px-2 text-right align-middle ${col.className || ""}`}>{col.header}</th>))}</tr>
+                </thead>
+                <tbody>{Array(5).fill().map((_, i) => <SkeletonRow key={i} />)}</tbody>
+              </table>
+            </div>
+          ) : isError ? (
+            <div className="alert alert-error rounded-none m-0 bg-red-50 text-red-600 border-red-200">دریافت محصولات با خطا مواجه شد</div>
+          ) : results.length === 0 ? (
+            <div className="text-center py-12 text-gray-500 text-sm">موردی یافت نشد</div>
+          ) : (
+            <div className="overflow-y-auto max-h-[calc(100vh-350px)]">
+              <table className="table w-full text-sm min-w-[800px]">
+                <thead className="bg-gray-50 text-gray-700 sticky top-0 z-20 border-b-2 border-gray-200">
+                  <tr>{columns.map((col, idx) => (<th key={idx} className={`py-3 px-2 text-right align-middle ${col.className || ""} border-r border-gray-200 last:border-r-0`}>{col.header}</th>))}</tr>
+                </thead>
+                <tbody>
+                  {results.map((p, idx) => (
+                    <ProductRowExpandable
+                      key={p.id}
+                      product={p}
+                      columns={columns}
+                      expandedRow={expandedRow}
+                      setExpandedRow={setExpandedRow}
+                      openModal={openModal}
+                      className={idx % 2 === 0 ? "bg-gray-50" : "bg-white"}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
 
         {/* صفحه‌بندی */}
-        {!blockNonReference && !isSearching && (
+        {!isSearching && (
           <div className="flex justify-center gap-3 mt-3">
             <button
               className="btn btn-outline btn-sm rounded-lg border-blue-500 text-blue-500 hover:bg-blue-50 hover:border-blue-600 transition-all duration-200"
@@ -748,32 +693,6 @@ export default function Products() {
           />
         )}
       </div>
-    </div>
-  );
-}
-
-/* ---------- UI helpers ---------- */
-function SelectCompact({ label, value, onChange, options, disabled, className }) {
-  return (
-    <div className={`w-full ${className || ""}`}>
-      <label className="form-control w-full">
-        <div className="label pb-1 pt-0">
-          <span className="label-text text-xs md:text-sm text-gray-500">{label}</span>
-        </div>
-        <div className="relative">
-          <select
-            className="select select-bordered select-sm rounded-lg bg-white border-gray-200 pr-8 md:pr-9 focus:border-blue-500 focus:ring focus:ring-blue-200 focus:ring-opacity-50 w-full transition-all duration-200"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={disabled}
-          >
-            {options.map((opt) => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-          <ChevronDown className="absolute right-2 md:right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-        </div>
-      </label>
     </div>
   );
 }
