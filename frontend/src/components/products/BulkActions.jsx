@@ -19,10 +19,10 @@ export default function BulkActions({ disabled, count, onRun, sites, currentSite
   return (
     <>
       <div className="dropdown">
-        <button className="btn btn-sm" disabled={disabled || !count}>
+        <button className="btn btn-sm rounded-xl bg-blue-500 text-white hover:bg-blue-600" disabled={disabled || !count}>
           عملیات گروهی <MoreHorizontal className="w-4 h-4" />
         </button>
-        <ul className="dropdown-content menu p-2 shadow bg-base-100 rounded-box w-56 z-[70]">
+        <ul className="dropdown-content menu p-2 shadow bg-white rounded-xl w-56 z-[70]">
           <li><button onClick={()=>setType("increase")}>افزایش ٪</button></li>
           <li><button onClick={()=>setType("decrease")}>کاهش ٪</button></li>
           <li><button onClick={()=>setType("instock")}>موجود کردن</button></li>
@@ -40,8 +40,8 @@ export default function BulkActions({ disabled, count, onRun, sites, currentSite
       <Modal open={type==="increase" || type==="decrease"} title={type==="increase"?"افزایش درصد تخفیف":"کاهش درصد تخفیف"} onClose={()=>setType(null)}
         footer={
           <div className="flex justify-end gap-2">
-            <button className="btn btn-ghost btn-sm" onClick={()=>setType(null)}>انصراف</button>
-            <button className="btn btn-primary btn-sm" onClick={()=>{
+            <button className="btn btn-ghost btn-sm rounded-xl" onClick={()=>setType(null)}>انصراف</button>
+            <button className="btn btn-primary btn-sm rounded-xl" onClick={()=>{
               const val = Number(percent);
               if (!Number.isFinite(val)) return;
               run(type==="increase"?"increase_percent":"decrease_percent", { percent: val });
@@ -50,15 +50,15 @@ export default function BulkActions({ disabled, count, onRun, sites, currentSite
           </div>
         }>
         <p className="text-sm text-gray-600 mb-2">عدد ثابت (مثلاً 10 یا 12.5) روی تخفیف فعلی اضافه/کم می‌شود.</p>
-        <input className="input input-bordered w-full" placeholder="مثلاً 10" value={percent} onChange={(e)=>setPercent(e.target.value)} />
+        <input className="input input-bordered w-full rounded-xl" placeholder="مثلاً 10" value={percent} onChange={(e)=>setPercent(e.target.value)} />
       </Modal>
 
       {/* موجود کردن */}
       <Modal open={type==="instock"} title="موجود کردن آیتم‌ها" onClose={()=>setType(null)}
         footer={
           <div className="flex justify-end gap-2">
-            <button className="btn btn-ghost btn-sm" onClick={()=>setType(null)}>انصراف</button>
-            <button className="btn btn-primary btn-sm" onClick={()=>{
+            <button className="btn btn-ghost btn-sm rounded-xl" onClick={()=>setType(null)}>انصراف</button>
+            <button className="btn btn-primary btn-sm rounded-xl" onClick={()=>{
               const n = parseInt(qty || "1", 10);
               run("make_instock", { stock_quantity: Number.isFinite(n)&&n>0 ? n : 1 });
               setQty("");
@@ -66,15 +66,15 @@ export default function BulkActions({ disabled, count, onRun, sites, currentSite
           </div>
         }>
         <p className="text-sm text-gray-600 mb-2">اگر تعیین نشود، حداقل 1 ثبت می‌شود.</p>
-        <input className="input input-bordered w-full" placeholder="موجودی (مثلاً 3)" value={qty} onChange={(e)=>setQty(e.target.value)} />
+        <input className="input input-bordered w-full rounded-xl" placeholder="موجودی (مثلاً 3)" value={qty} onChange={(e)=>setQty(e.target.value)} />
       </Modal>
 
       {/* کپی قیمت شرکت */}
       <Modal open={type==="copy_company_price"} title="کپی قیمت شرکت از سایت دیگر" onClose={()=>setType(null)}
         footer={
           <div className="flex justify-end gap-2">
-            <button className="btn btn-ghost btn-sm" onClick={()=>setType(null)}>انصراف</button>
-            <button className="btn btn-primary btn-sm" onClick={()=>{
+            <button className="btn btn-ghost btn-sm rounded-xl" onClick={()=>setType(null)}>انصراف</button>
+            <button className="btn btn-primary btn-sm rounded-xl" onClick={()=>{
               if (!fromSiteId) return;
               run("copy_company_price", { from_site_id: Number(fromSiteId), write_to, set_use_company_price: !!setUseCompanyPrice });
             }}>اجرا</button>
@@ -83,7 +83,7 @@ export default function BulkActions({ disabled, count, onRun, sites, currentSite
         <div className="space-y-3">
           <div>
             <div className="text-sm text-gray-600 mb-1">سایت مبدا (قیمت شرکت از این سایت خوانده می‌شود)</div>
-            <select className="select select-bordered w-full" value={fromSiteId} onChange={(e)=>setFromSiteId(e.target.value)}>
+            <select className="select select-bordered w-full rounded-xl" value={fromSiteId} onChange={(e)=>setFromSiteId(e.target.value)}>
               <option value="">انتخاب سایت</option>
               {sites?.filter(s=>String(s.id)!==String(currentSiteId)).map(s=><option key={s.id} value={s.id}>{s.name}{s.is_reference?" (مرجع)":""}</option>)}
             </select>
@@ -91,8 +91,8 @@ export default function BulkActions({ disabled, count, onRun, sites, currentSite
           <div>
             <div className="text-sm text-gray-600 mb-1">ثبت در کدام فیلد؟</div>
             <div className="join">
-              <button className={`btn join-item ${writeTo==="regular"?"btn-primary":""}`} onClick={()=>setWriteTo("regular")}>regular_price</button>
-              <button className={`btn join-item ${writeTo==="sale"?"btn-primary":""}`} onClick={()=>setWriteTo("sale")}>sale_price</button>
+              <button className={`btn join-item rounded-xl ${writeTo==="regular"?"btn-primary":""}`} onClick={()=>setWriteTo("regular")}>regular_price</button>
+              <button className={`btn join-item rounded-xl ${writeTo==="sale"?"btn-primary":""}`} onClick={()=>setWriteTo("sale")}>sale_price</button>
             </div>
           </div>
           <label className="flex items-center gap-2">

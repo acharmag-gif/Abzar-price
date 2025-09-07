@@ -10,7 +10,7 @@ function BrandSelector({ onSelect }) {
   useEffect(() => {
     setLoading(true);
     axios
-      .get("http://localhost:8000/api/brands/")
+      .get("/brands/")
       .then((res) => {
         const data = Array.isArray(res.data) ? res.data : [];
         setBrands(data);

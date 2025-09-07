@@ -10,10 +10,11 @@ export default function SearchableMultiSelect({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const boxRef = useRef(null);
+  const btnRef = useRef(null);
 
-  // close on outside click
+  // خارج کلیک
   useEffect(() => {
-    const handler = (e) => { if (open && boxRef.current && !boxRef.current.contains(e.target)) setOpen(false); };
+    const handler = (e) => { if (open && boxRef.current && !boxRef.current.contains(e.target) && !btnRef.current.contains(e.target)) setOpen(false); };
     window.addEventListener("mousedown", handler);
     return () => window.removeEventListener("mousedown", handler);
   }, [open]);
@@ -24,7 +25,6 @@ export default function SearchableMultiSelect({
     const exists = value.includes(id);
     const next = exists ? value.filter(v => v !== id) : [...value, id];
     onChange(next);
-    // بدون دکمه تایید: در صورت انتخاب/حذف، منو را ببند
     setOpen(false);
   };
 
@@ -34,58 +34,65 @@ export default function SearchableMultiSelect({
   }, [items, value, getLabel, getValue]);
 
   return (
-    <div className="relative" ref={boxRef}>
-      <label className="form-control min-w-[260px]">
+    <div className="relative">
+      <label className="form-control">
         <div className="label pb-1 pt-0">
-          <span className="label-text text-sm text-gray-500">{label}</span>
+          <span className="label-text text-[12px] text-slate-500">{label}</span>
         </div>
+
+        {/* فیلد کنترل با چیپ‌های داخلی */}
         <button
+          ref={btnRef}
           type="button"
-          className="btn btn-sm btn-outline justify-between disabled:opacity-60"
+          className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-white/90 px-3 py-2 text-right text-[13px] flex flex-wrap gap-1 items-center hover:border-sky-300"
           onClick={() => !disabled && setOpen(o => !o)}
           disabled={disabled}
         >
-          {selectedChips.length ? `${selectedChips.length} مورد` : `انتخاب ${label}`}
-          <ChevronDown className="w-4 h-4" />
+          {selectedChips.length === 0 && <span className="text-slate-400">{`انتخاب ${label}`}</span>}
+          {selectedChips.map(ch => (
+            <span key={ch.id} className="inline-flex items-center gap-1 rounded-full bg-sky-50 text-sky-700 border border-sky-100 px-2 py-0.5">
+              <span className="truncate max-w-[140px]">{ch.label}</span>
+              <button
+                className="text-sky-700/70 hover:text-sky-800"
+                onClick={(e)=>{e.stopPropagation(); onChange(value.filter(v => v !== ch.id));}}
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ))}
+          <ChevronDown className="ms-auto w-4 h-4 text-slate-400" />
         </button>
       </label>
 
+      {/* منو: z بالا تا زیر جدول نره */}
       {open && !disabled && (
-        <div className="absolute z-[60] mt-2 w-[320px] bg-white rounded-xl shadow-xl border p-2">
-          <input className="input input-sm input-bordered w-full mb-2"
-                 placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} />
+        <div ref={boxRef} className="absolute z-[90] mt-2 w-[min(360px,90vw)] bg-white rounded-xl shadow-xl border border-slate-200 p-2">
+          <input
+            className="input input-sm input-bordered w-full mb-2"
+            placeholder={placeholder}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
           <div className="max-h-72 overflow-auto space-y-1">
             {items.map((it) => {
               const id = getValue(it);
-              const label = getLabel(it);
+              const labelText = getLabel(it);
               const active = value.includes(id);
               return (
                 <button
                   key={id}
-                  className={`w-full text-right px-3 py-2 rounded-lg hover:bg-gray-100 flex items-center justify-between ${active ? "bg-gray-50" : ""}`}
+                  className={`w-full text-right px-3 py-2 rounded-lg hover:bg-slate-100 flex items-center justify-between ${active ? "bg-slate-50" : ""}`}
                   onClick={() => toggle(id)}
                 >
-                  <span className="text-sm">{label}</span>
+                  <span className="text-sm truncate">{labelText}</span>
                   {active && <Check className="w-4 h-4" />}
                 </button>
               );
             })}
-            {!items?.length && <div className="text-xs text-gray-500 px-2 py-3">نتیجه‌ای نیست</div>}
+            {!items?.length && <div className="text-xs text-slate-500 px-2 py-3">نتیجه‌ای نیست</div>}
           </div>
         </div>
       )}
-
-      {/* chips */}
-      <div className="flex flex-wrap gap-1 mt-2">
-        {selectedChips.map(ch => (
-          <span key={ch.id} className="badge badge-outline gap-1">
-            {ch.label}
-            <button className="ml-1 text-xs" onClick={() => onChange(value.filter(v => v !== ch.id))}>
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        ))}
-      </div>
     </div>
   );
 }
