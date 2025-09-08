@@ -15,11 +15,10 @@ import Signup from "../page/signup";
 import ProtectedRoute from "../utils/ProtectedRoute";
 import SelectorConfigPage from "../page/SelectorConfigPage";
 import PartnerInventory from "../page/PartnerInventory";
-
-// میرور (تب‌ها با Outlet)
 import MirrorDashboard from "../components/dashboard/admin/MirrorDashboard";
 import AdminSummary from "../components/dashboard/admin/AdminSummary";
 import MirrorChangeLogs from "../components/dashboard/admin/MirrorChangeLogs";
+import PriceReview from "../page/PriceReview"
 
 const router = createBrowserRouter([
   { path: "/login", element: <LoginForm /> },
@@ -45,6 +44,7 @@ const router = createBrowserRouter([
           { path: "create-price-list", element: <CompanyPriceList /> },
           { path: "create-price-list/:brandId", element: <CreatePriceList /> },
           { path: "PartnerInventory", element: <PartnerInventory /> },
+          { path: "PriceReview", element: <PriceReview /> },
 
           // داشبورد میرور (زیرمجموعه با Outlet)
           {

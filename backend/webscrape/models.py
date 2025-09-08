@@ -523,7 +523,7 @@ class MirrorBinding(models.Model):
 
 
 def _default_pending_expires():
-    return timezone.now() + timedelta(days=7)
+    return timezone.now() + timedelta(days=14)
 
 
 class MirrorPendingChange(models.Model):
@@ -639,3 +639,52 @@ class MirrorChangeLog(models.Model):
 
     def __str__(self):
         return f"MirrorLog<{self.reference_id} {self.action}>"
+
+
+# === Price Review Audit (no reason text) ===================================
+# === Price Review Audit (no reason text) ===================================
+class PriceReviewLog(models.Model):
+    ACTIONS = (
+        ("approve", "Approve"),
+        ("reject", "Reject"),
+        ("sync_start", "Sync Start"),
+        ("sync_success", "Sync Success"),
+        ("sync_failed", "Sync Failed"),
+    )
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="price_review_logs"
+    )
+    action = models.CharField(max_length=32, choices=ACTIONS)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+
+    source = models.CharField(
+        max_length=32, blank=True, null=True
+    )  # coworker|scraper|company
+    source_ref = models.CharField(max_length=128, blank=True, null=True)
+
+    base_price = models.DecimalField(
+        max_digits=20, decimal_places=0, null=True, blank=True
+    )
+    adjustment_percent = models.DecimalField(
+        max_digits=6, decimal_places=2, null=True, blank=True
+    )
+    final_price = models.DecimalField(
+        max_digits=20, decimal_places=0, null=True, blank=True
+    )
+
+    task_id = models.CharField(max_length=64, blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["product", "created_at"]),
+            models.Index(fields=["task_id"]),
+        ]

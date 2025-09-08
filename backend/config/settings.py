@@ -176,5 +176,13 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
+
+CELERY_BEAT_SCHEDULE.update({
+    "purge-price-review-logs-daily": {
+        "task": "webscrape.tasks.cleanup_tasks.purge_price_review_logs",
+        "schedule": 24*60*60,  # روزی یکبار
+    },
+})
+
 FTS_CONFIG = "persian"  # همون کانفیگ که ساختی (unaccent + simple)
 FTS_MAX_LIMIT = 200

@@ -30,8 +30,8 @@ from webscrape.controllers.web_seclector_controller import (
 # Company price
 from webscrape.controllers.company_price_controller import (
     add_company_price_view,
-    get_company_prices_by_brand,
     update_company_price_view,
+    get_company_prices_by_brand,
 )
 
 # Brands & Sites
@@ -86,6 +86,18 @@ from webscrape.controllers.bulk_operations_controller import (
 from webscrape.controllers.category_controller import get_categories
 
 
+from webscrape.controllers.price_review_controller import (
+    PriceReviewRuleProfilesAPIView,
+    PriceReviewSyncStatusAPIView,
+    PriceReviewProductsAPIView,
+    PriceReviewApproveAPIView,
+    PriceReviewRejectAPIView,
+    PriceReviewApprovedListAPIView,
+    PriceReviewCoworkersAPIView,
+    PriceReviewSitesAPIView,
+)
+
+
 # --- DRF Router ---
 router = DefaultRouter()
 
@@ -133,9 +145,9 @@ urlpatterns = [
     path("selector/configs/<int:pk>/", SelectorConfigRetrieveUpdateDestroyAPIView.as_view(), name="selector_rud"),
 
     # --- Company prices ---
-    path("company-price/", add_company_price_view, name="add_company_price"),
-    path("company-price/brand/<int:brand_id>/", get_company_prices_by_brand, name="get_company_prices_by_brand"),
-    path("company-price/<int:company_price_id>/", update_company_price_view, name="update_company_price"),
+    path("company-price/", add_company_price_view, name="company_price_add"),                  # POST
+    path("company-price/<int:company_price_id>/", update_company_price_view, name="company_price_update"),  # PUT
+    path("company-price/brand/<int:brand_id>/", get_company_prices_by_brand, name="company_price_by_brand"),# GET
 
     # --- Brands & Sites ---
     path("brands/", get_brands, name="get_brands"),
@@ -152,6 +164,16 @@ urlpatterns = [
     # --- Extra search endpoints (partner inventory helpers) ---
     path("reference-search/", ReferenceSearchView.as_view(), name="reference-search"),
     path("reference-search/ids/", ReferenceSearchIdsView.as_view(), name="reference-search-ids"),
+    
+    
+    path("price-review/rule-profiles/", PriceReviewRuleProfilesAPIView.as_view()),
+    path("price-review/sync-status/", PriceReviewSyncStatusAPIView.as_view()),
+    path("price-review/products/", PriceReviewProductsAPIView.as_view()),
+    path("price-review/products/<int:product_id>/approve/", PriceReviewApproveAPIView.as_view()),
+    path("price-review/products/<int:product_id>/reject/", PriceReviewRejectAPIView.as_view()),
+    path("price-review/approved/", PriceReviewApprovedListAPIView.as_view()),
+    path("price-review/coworkers/", PriceReviewCoworkersAPIView.as_view()),
+    path("price-review/sites/", PriceReviewSitesAPIView.as_view()),
 
     # --- DRF routers ---
     path("", include(router.urls)),

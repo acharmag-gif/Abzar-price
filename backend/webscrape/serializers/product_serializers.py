@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from __future__ import annotations
+
 from decimal import Decimal
 from rest_framework import serializers
 from django.core.validators import MinValueValidator, MaxValueValidator
@@ -52,12 +54,15 @@ class ProductSerializer(serializers.ModelSerializer):
     site_name = serializers.CharField(source="site.name", read_only=True)
 
     # فیلدهای تخت و سریع برای جدول
-    latest_company_price = serializers.SerializerMethodField()          # عدد
-    latest_company_available = serializers.SerializerMethodField()      # bool
+    latest_company_price = serializers.SerializerMethodField()             # عدد
+    latest_company_available = serializers.SerializerMethodField()         # bool
     latest_company_price_created_at = serializers.SerializerMethodField()  # datetime
 
     reference_product_sku = serializers.SerializerMethodField()
     all_prices = serializers.SerializerMethodField()
+
+    # سازگاری عقب‌رو با فرانت‌های قدیمی
+    in_stock = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Product
@@ -70,9 +75,9 @@ class ProductSerializer(serializers.ModelSerializer):
             "brand", "categories", "tags",
             "image_url", "status",
             "stock_quantity", "stock_status",
+            "in_stock",
             "price_history", "offers",
 
-            # آخرین قیمت شرکت به شکل تخت
             "latest_company_price",
             "latest_company_available",
             "latest_company_price_created_at",
@@ -81,30 +86,32 @@ class ProductSerializer(serializers.ModelSerializer):
             "all_prices",
         ]
 
-    def _latest_cp(self, obj):
+    # ---------- helpers ----------
+    def _latest_cp(self, obj: Product) -> CompanyPrice | None:
         return obj.company_prices.order_by("-created_at").first()
 
-    def get_latest_company_price(self, obj):
+    # ---------- getters ----------
+    def get_latest_company_price(self, obj: Product):
         cp = self._latest_cp(obj)
         return cp.price if cp else None
 
-    def get_latest_company_available(self, obj):
+    def get_latest_company_available(self, obj: Product):
         cp = self._latest_cp(obj)
         return bool(cp.is_available) if cp and cp.is_available is not None else None
 
-    def get_latest_company_price_created_at(self, obj):
+    def get_latest_company_price_created_at(self, obj: Product):
         cp = self._latest_cp(obj)
         return cp.created_at if cp else None
 
-    def get_reference_product_sku(self, obj):
+    def get_reference_product_sku(self, obj: Product):
         ref = ReferenceProduct.objects.filter(main_product=obj).only("sku").first()
         return ref.sku if ref else None
 
-    def get_all_prices(self, obj):
-        prices = []
-        seen = set()
+    def get_all_prices(self, obj: Product):
+        prices: list[dict] = []
+        seen: set[tuple] = set()
 
-        def add(entry):
+        def add(entry: dict):
             key = (
                 entry.get("source"),
                 str(entry.get("price")) if entry.get("price") is not None else None,
@@ -154,6 +161,16 @@ class ProductSerializer(serializers.ModelSerializer):
             })
 
         return prices
+
+    def get_in_stock(self, obj: Product) -> bool:
+        """
+        اگر stock_status موجود باشد از آن می‌خوانیم؛
+        در غیر این صورت از آخرین CompanyPrice.is_available استفاده می‌کنیم.
+        """
+        if getattr(obj, "stock_status", None):
+            return str(obj.stock_status).lower() == "instock"
+        cp = self._latest_cp(obj)
+        return bool(cp.is_available) if cp and cp.is_available is not None else False
 
 
 class ProductUpdateSerializer(serializers.ModelSerializer):

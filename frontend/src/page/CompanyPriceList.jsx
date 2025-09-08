@@ -1,25 +1,17 @@
 // -*- coding: utf-8 -*-
+// src/pages/ProductsByBrand.jsx
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "../utils/axiosInstance";
 import { useNavigate } from "react-router-dom";
 import BrandSelector from "../components/BrandSelector";
 import ProductTable from "../components/ProductTable";
+import { toNumber } from "../utils/numbers";
 
 const formatNumberWithCommas = (number) => {
   if (number === null || number === undefined || number === "") return "";
   const n = Number(number);
   if (isNaN(n)) return "";
-  try {
-    return n.toLocaleString("fa-IR");
-  } catch {
-    return n.toLocaleString();
-  }
-};
-
-const unformatNumber = (formattedNumber) => {
-  if (formattedNumber === null || formattedNumber === undefined) return "";
-  if (typeof formattedNumber !== "string") return String(formattedNumber);
-  return formattedNumber.replace(/,/g, "");
+  try { return n.toLocaleString("fa-IR"); } catch { return n.toLocaleString(); }
 };
 
 export default function ProductsByBrand() {
@@ -37,8 +29,7 @@ export default function ProductsByBrand() {
 
   const fetchProducts = useCallback(async () => {
     if (!brandId || isNaN(Number(brandId))) {
-      setProducts([]);
-      return;
+      setProducts([]); return;
     }
     setLoading(true);
     setError(null);
@@ -49,36 +40,38 @@ export default function ProductsByBrand() {
     try {
       const res = await axios.get(`/company-price/brand/${brandId}/`);
       const productsArray = Array.isArray(res.data?.products)
-        ? res.data.products.map((product) => ({
-            id: product.product_id,
-            name: product.product_name,
-            prices: product.prices, // [0]=جدید، [1]=قدیم
+        ? res.data.products.map((p) => ({
+            id: p.product_id,
+            name: p.product_name,
+            // منبع حقیقت موجودی از API جدید:
+            in_stock: Boolean(p.latest_company_available),
+            prices: Array.isArray(p.prices) ? p.prices : [],
           }))
         : [];
       setProducts(productsArray);
     } catch (err) {
       setError(
         err.response?.data?.error ||
-          err.response?.data?.detail ||
-          "خطا در دریافت محصولات. لطفاً دوباره تلاش کنید."
+        err.response?.data?.detail ||
+        "خطا در دریافت محصولات. لطفاً دوباره تلاش کنید."
       );
     } finally {
       setLoading(false);
     }
   }, [brandId]);
 
-  useEffect(() => {
-    fetchProducts();
-  }, [fetchProducts]);
+  useEffect(() => { fetchProducts(); }, [fetchProducts]);
 
   const startEditingAll = () => {
     const initialEdits = {};
     products.forEach((product) => {
-      const priceInfo = product.prices?.[0] || {};
+      const priceInfo = product.prices?.[0] || {}; // 0 = آخرین
       initialEdits[product.id] = {
         company_price_id: priceInfo.id ?? null,
         price: priceInfo.price ?? "",
         carton_count: priceInfo.carton_count ?? "",
+        // نگهداری نام داخلی in_stock برای UI، اما ارسال is_available
+        in_stock: !!product.in_stock,
       };
     });
     setEditedProducts(initialEdits);
@@ -97,10 +90,7 @@ export default function ProductsByBrand() {
   const handleEditChange = useCallback((id, field, value) => {
     setEditedProducts((prev) => ({
       ...prev,
-      [id]: {
-        ...prev[id],
-        [field]: value,
-      },
+      [id]: { ...prev[id], [field]: field === "in_stock" ? !!value : value },
     }));
   }, []);
 
@@ -109,23 +99,16 @@ export default function ProductsByBrand() {
     setSuccessMessage(null);
 
     // ولیدیشن ساده
-    const invalidUpdates = Object.entries(editedProducts).filter(([id, data]) => {
-      const priceStr = unformatNumber(data.price);
-      const price = parseFloat(priceStr);
-      const hasPrice = priceStr !== "";
-      const cartonCount =
-        data.carton_count === "" ? null : parseInt(String(data.carton_count), 10);
-
-      const isPriceInvalid = hasPrice && (isNaN(price) || price <= 0);
-      const isCartonCountInvalid =
-        data.carton_count !== "" && (isNaN(cartonCount) || cartonCount <= 0);
+    const invalidUpdates = Object.entries(editedProducts).filter(([_, data]) => {
+      const price = toNumber(data.price);
+      const hasPrice = data.price !== "" && price != null;
+      const cartonCount = data.carton_count === "" ? null : toNumber(data.carton_count);
+      const isPriceInvalid = hasPrice && (price == null || price <= 0);
+      const isCartonCountInvalid = data.carton_count !== "" && (cartonCount == null || cartonCount <= 0);
       return isPriceInvalid || isCartonCountInvalid;
     });
-
     if (invalidUpdates.length > 0) {
-      setUpdateError(
-        "لطفاً مقادیر قیمت و تعداد را به درستی وارد کنید. قیمت باید عدد مثبت باشد و تعداد در کارتن معتبر باشد."
-      );
+      setUpdateError("لطفاً مقادیر قیمت و تعداد را صحیح وارد کنید (اعداد مثبت).");
       return;
     }
 
@@ -134,11 +117,11 @@ export default function ProductsByBrand() {
       const updates = Object.entries(editedProducts).map(([productId, data]) => {
         const payload = {
           product_id: parseInt(productId, 10),
-          price: data.price === "" ? null : parseFloat(unformatNumber(data.price)),
-          carton_count:
-            data.carton_count === "" ? null : parseInt(String(data.carton_count), 10),
+          price: data.price === "" ? null : toNumber(data.price),
+          carton_count: data.carton_count === "" ? null : toNumber(data.carton_count),
+          // تمیز: ارسال is_available (بک‌اند همچنان in_stock را هم پشتیبانی می‌کند)
+          is_available: typeof data.in_stock === "boolean" ? data.in_stock : undefined,
         };
-
         if (data.company_price_id) {
           return axios.put(`/company-price/${data.company_price_id}/`, payload);
         }
@@ -150,47 +133,60 @@ export default function ProductsByBrand() {
       await fetchProducts();
       cancelEditingAll();
     } catch (err) {
-      const errorMessage =
+      setUpdateError(
         err.response?.data?.error ||
         err.response?.data?.detail ||
-        `خطا در ذخیره تغییرات: ${err.message}`;
-      setUpdateError(errorMessage);
-    } finally {
-      setIsUpdating(false);
-    }
+        `خطا در ذخیره تغییرات: ${err.message}`
+      );
+    } finally { setIsUpdating(false); }
   };
 
-  const goToCreateList = () => {
-    if (brandId) navigate(`/create-price-list/${brandId}`);
-  };
+  const goToCreateList = () => { if (brandId) navigate(`/create-price-list/${brandId}`); };
 
   const renderPriceInput = (product, field) => (
     <input
       type="text"
       className="input input-sm input-bordered w-full text-center font-bold dark:bg-gray-700 dark:text-white border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-blue-500"
-      value={formatNumberWithCommas(editedProducts[product.id]?.[field]) || ""}
-      onChange={(e) =>
-        handleEditChange(product.id, field, unformatNumber(e.target.value))
-      }
+      value={editedProducts[product.id]?.[field] ?? ""}
+      onChange={(e) => handleEditChange(product.id, field, e.target.value)}
       placeholder="0"
       inputMode="numeric"
     />
   );
 
-  // تعداد در کارتن همیشه قابل ویرایش:
   const renderCartonCountInput = (product) => (
     <input
-      type="number"
+      type="text"
       className="input input-sm input-bordered w-full text-center dark:bg-gray-700 dark:text-white border-gray-300 dark:border-gray-600 focus:ring-2 focus:ring-blue-500"
-      value={editedProducts[product.id]?.carton_count || ""}
+      value={editedProducts[product.id]?.carton_count ?? ""}
       onChange={(e) => handleEditChange(product.id, "carton_count", e.target.value)}
       placeholder="0"
-      min={0}
+      inputMode="numeric"
     />
   );
 
   const columns = [
     { header: "نام محصول", accessor: "name" },
+    {
+      header: "موجودی",
+      render: (product) =>
+        isEditingAll ? (
+          <span
+            onClick={() =>
+              handleEditChange(product.id, "in_stock", !editedProducts[product.id]?.in_stock)
+            }
+            className={`badge cursor-pointer select-none ${
+              editedProducts[product.id]?.in_stock ? "badge-success" : "badge-error"
+            }`}
+          >
+            {editedProducts[product.id]?.in_stock ? "موجود" : "ناموجود"}
+          </span>
+        ) : (
+          <span className={`badge ${product.in_stock ? "badge-success" : "badge-error"}`}>
+            {product.in_stock ? "موجود" : "ناموجود"}
+          </span>
+        ),
+    },
     {
       header: "قیمت قدیم",
       render: (product) =>
@@ -210,7 +206,9 @@ export default function ProductsByBrand() {
     {
       header: "تعداد در کارتن",
       render: (product) =>
-        isEditingAll ? renderCartonCountInput(product) : (product.prices?.[0]?.carton_count ?? "ثبت نشده"),
+        isEditingAll
+          ? renderCartonCountInput(product)
+          : product.prices?.[0]?.carton_count ?? "ثبت نشده",
     },
   ];
 
@@ -229,69 +227,36 @@ export default function ProductsByBrand() {
           <div className="flex gap-3">
             {!isEditingAll ? (
               <>
-                <button
-                  className="btn btn-warning font-bold rounded-lg px-4 py-2 text-white hover:bg-yellow-600 transition-colors dark:bg-yellow-500 dark:hover:bg-yellow-600 focus:ring-2 focus:ring-yellow-500"
-                  onClick={startEditingAll}
-                  disabled={!brandId || products.length === 0}
-                >
+                <button className="btn btn-warning font-bold rounded-lg px-4 py-2 text-white"
+                  onClick={startEditingAll} disabled={!brandId || products.length === 0}>
                   ویرایش همه
                 </button>
-                <button
-                  className="btn btn-accent font-bold rounded-lg px-4 py-2 text-white hover:bg-teal-600 transition-colors dark:bg-teal-500 dark:hover:bg-teال-600 focus:ring-2 focus:ring-teal-500"
-                  onClick={goToCreateList}
-                  disabled={!brandId}
-                >
+                <button className="btn btn-accent font-bold rounded-lg px-4 py-2 text-white"
+                  onClick={goToCreateList} disabled={!brandId}>
                   ایجاد لیست جدید
                 </button>
-                <button
-                  className="btn btn-outline font-bold rounded-lg px-4 py-2 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors focus:ring-2 focus:ring-gray-300"
-                  disabled={!brandId}
-                >
+                <button className="btn btn-outline font-bold rounded-lg px-4 py-2" disabled={!brandId}>
                   خواندن از اکسل
                 </button>
               </>
             ) : (
               <>
-                <button
-                  className={`btn btn-success font-bold rounded-lg px-4 py-2 text-white relative overflow-hidden transition-colors ${
-                    isUpdating
-                      ? "bg-green-400 cursor-not-allowed"
-                      : "hover:bg-green-600 dark:bg-green-500 dark:hover:bg-green-600 focus:ring-2 focus:ring-green-500"
-                  }`}
-                  onClick={handleBulkSave}
-                  disabled={isUpdating}
-                >
+                <button className={`btn btn-success font-bold rounded-lg px-4 py-2 text-white relative overflow-hidden ${
+                  isUpdating ? "bg-green-400 cursor-not-allowed" : ""
+                }`} onClick={handleBulkSave} disabled={isUpdating}>
                   <span className={`${isUpdating ? "invisible" : "visible"}`}>ذخیره همه</span>
                   {isUpdating && (
                     <span className="absolute inset-0 flex items-center justify-center">
-                      <svg
-                        className="animate-spin h-5 w-5 text-white"
-                        xmlns="http://www.w3.org/2000/svg"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                      >
-                        <circle
-                          className="opacity-25"
-                          cx="12"
-                          cy="12"
-                          r="10"
-                          stroke="currentColor"
-                          strokeWidth="4"
-                        ></circle>
-                        <path
-                          className="opacity-75"
-                          fill="currentColor"
-                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                        ></path>
+                      <svg className="animate-spin h-5 w-5 text-white" viewBox="0 0 24 24">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
+                        <path className="opacity-75" fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
                       </svg>
                     </span>
                   )}
                 </button>
-                <button
-                  className="btn btn-ghost font-bold rounded-lg px-4 py-2 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors focus:ring-2 focus:ring-gray-300"
-                  onClick={cancelEditingAll}
-                  disabled={isUpdating}
-                >
+                <button className="btn btn-ghost font-bold rounded-lg px-4 py-2"
+                  onClick={cancelEditingAll} disabled={isUpdating}>
                   لغو
                 </button>
               </>
@@ -306,13 +271,13 @@ export default function ProductsByBrand() {
         )}
 
         {successMessage && (
-          <div className="alert alert-success text-sm text-right my-4 rounded-xl shadow-md bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400 animate-fade-in">
+          <div className="alert alert-success text-sm text-right my-4 rounded-xl shadow-md">
             {successMessage}
           </div>
         )}
 
         {error && (
-          <div className="alert alert-error text-sm text-right my-4 rounded-xl shadow-md bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400 animate-fade-in">
+          <div className="alert alert-error text-sm text-right my-4 rounded-xl shadow-md">
             {error}
           </div>
         )}
@@ -324,13 +289,13 @@ export default function ProductsByBrand() {
         )}
 
         {!loading && !error && products.length === 0 && brandId && (
-          <div className="alert alert-info mt-6 rounded-xl shadow-md bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 animate-fade-in">
+          <div className="alert alert-info mt-6 rounded-xl shadow-md">
             هیچ محصولی با قیمت شرکت برای این برند یافت نشد.
           </div>
         )}
 
         {updateError && (
-          <div className="alert alert-error text-sm text-right my-4 rounded-xl shadow-md bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400 animate-fade-in">
+          <div className="alert alert-error text-sm text-right my-4 rounded-xl shadow-md">
             {updateError}
           </div>
         )}
