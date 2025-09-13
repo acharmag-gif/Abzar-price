@@ -183,8 +183,10 @@ class Product(models.Model):
     type = models.CharField(max_length=100)
     sku = models.CharField(max_length=255, blank=True, null=True)
     updated_at = models.DateTimeField(auto_now=True)
-    price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
-    regular_price = models.DecimalField(max_digits=20, decimal_places=0, default=0)
+    price = models.DecimalField(max_digits=20, decimal_places=0, null=True, blank=True, default=0)
+    regular_price = models.DecimalField(
+        max_digits=20, decimal_places=0, null=True, default=0, blank=True
+    )
     sale_price = models.DecimalField(
         max_digits=20, decimal_places=0, null=True, blank=True
     )
@@ -192,6 +194,8 @@ class Product(models.Model):
         max_digits=5,
         decimal_places=2,
         default=0,
+        null=True,
+        blank=True,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
         help_text="درصد تخفیف محصول",
     )
@@ -642,7 +646,6 @@ class MirrorChangeLog(models.Model):
 
 
 # === Price Review Audit (no reason text) ===================================
-# === Price Review Audit (no reason text) ===================================
 class PriceReviewLog(models.Model):
     ACTIONS = (
         ("approve", "Approve"),
@@ -687,4 +690,38 @@ class PriceReviewLog(models.Model):
         indexes = [
             models.Index(fields=["product", "created_at"]),
             models.Index(fields=["task_id"]),
+        ]
+
+
+class PriceReviewCandidate(models.Model):
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name="candidates"
+    )
+    source = models.CharField(max_length=32)  # coworker|scraper
+    source_ref = models.CharField(
+        max_length=512, blank=True, null=True
+    )  # طولانی‌تر برای URL یا ID
+    base_price = models.DecimalField(max_digits=12, decimal_places=2)
+    final_price = models.DecimalField(max_digits=12, decimal_places=2)
+    adjustment_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    status = models.CharField(
+        max_length=20,
+        choices=[
+            ("pending", "Pending"),
+            ("approved", "Approved"),
+            ("rejected", "Rejected"),
+        ],
+        default="pending",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["product", "source", "source_ref"]),
+            models.Index(fields=["status"]),
+            models.Index(fields=["created_at"]),
         ]
