@@ -4,6 +4,7 @@ from rest_framework import serializers
 from webscrape.models import Product
 from webscrape.services.rule_profiles import PROFILES
 
+
 class ProductLiteSerializer(serializers.ModelSerializer):
     brand_name = serializers.SerializerMethodField()
     company_regular = serializers.SerializerMethodField()
@@ -16,11 +17,17 @@ class ProductLiteSerializer(serializers.ModelSerializer):
         ]
 
     def get_brand_name(self, obj):
-        return obj.brand.name if obj.brand_id else None
+        try:
+            return obj.brand.name if obj.brand_id else None
+        except Exception:
+            return None
 
     def get_company_regular(self, obj):
-        cp = obj.company_prices.order_by("-created_at").first()
-        return int(cp.price) if cp else None
+        try:
+            cp = obj.company_prices.order_by("-created_at").only("price").first()
+            return int(cp.price) if cp and cp.price is not None else None
+        except Exception:
+            return None
 
 
 class CandidateSerializer(serializers.Serializer):
@@ -32,7 +39,8 @@ class CandidateSerializer(serializers.Serializer):
     adjustment_percent = serializers.DecimalField(max_digits=6, decimal_places=2)
     confidence = serializers.IntegerField(required=False, allow_null=True)
     is_outlier = serializers.BooleanField(required=False)
-    extra = serializers.DictField(child=serializers.CharField(), required=False)
+    # extra می‌تونه mixed باشه؛ برای جلوگیری از ValidationError:
+    extra = serializers.JSONField(required=False)
 
 
 class ProductWithCandidatesSerializer(serializers.Serializer):

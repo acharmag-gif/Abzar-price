@@ -85,15 +85,9 @@ from webscrape.controllers.bulk_operations_controller import (
 # Categories
 from webscrape.controllers.category_controller import get_categories
 
+# Price review
 from webscrape.controllers.price_review_controller import (
-    PriceReviewRuleProfilesAPIView,
-    PriceReviewSyncStatusAPIView,
-    PriceReviewProductsAPIView,
-    PriceReviewApproveAPIView,
-    PriceReviewRejectAPIView,
-    PriceReviewApprovedListAPIView,
-    PriceReviewCoworkersAPIView,
-    PriceReviewSitesAPIView,
+    ApproveCandidateAPIView, ClearApprovalAPIView, EnterPendingAPIView, PriceReviewCoworkersAPIView, PriceReviewProductsListAPIView, PriceReviewSitesAPIView
 )
 
 # --- DRF Router ---
@@ -161,17 +155,15 @@ urlpatterns = [
     # --- Extra search endpoints (partner inventory helpers) ---
     path("reference-search/", ReferenceSearchView.as_view(), name="reference-search"),
     path("reference-search/ids/", ReferenceSearchIdsView.as_view(), name="reference-search-ids"),
-    
-    # --- Price Review ---
-    path("price-review/rule-profiles/", PriceReviewRuleProfilesAPIView.as_view(), name="price-review-rule-profiles"),
-    path("price-review/sync-status/", PriceReviewSyncStatusAPIView.as_view(), name="price-review-sync-status"),
-    path("price-review/products/", PriceReviewProductsAPIView.as_view(), name="price-review-products"),
-    path("price-review/products/<int:product_id>/approve/", PriceReviewApproveAPIView.as_view(), name="price-review-approve"),
-    path("price-review/products/<int:product_id>/reject/", PriceReviewRejectAPIView.as_view(), name="price-review-reject"),
-    path("price-review/approved/", PriceReviewApprovedListAPIView.as_view(), name="price-review-approved"),
-    path("price-review/coworkers/", PriceReviewCoworkersAPIView.as_view(), name="price-review-coworkers"),
-    path("price-review/sites/", PriceReviewSitesAPIView.as_view(), name="price-review-sites"),
 
+    # --- Price Review ---
+    path("price-review/candidates/<int:candidate_id>/approve/", ApproveCandidateAPIView.as_view(),name="price-review-candidate-approve"),
+    path("price-review/products/<int:product_id>/clear-approval/", ClearApprovalAPIView.as_view(),name="price-review-clear-approval"),
+    path("price-review/products/<int:product_id>/enter-pending/", EnterPendingAPIView.as_view(),name="price-review-enter-pending"),
+        path("price-review/products/", PriceReviewProductsListAPIView.as_view()),
+    path("price-review/sites/", PriceReviewSitesAPIView.as_view()),
+    path("price-review/coworkers/", PriceReviewCoworkersAPIView.as_view()),
+    
     # --- DRF routers ---
     path("", include(router.urls)),
 ]

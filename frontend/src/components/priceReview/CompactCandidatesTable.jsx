@@ -7,11 +7,12 @@ export default function CompactCandidatesTable({
   candidates,
   onApprove,
   onApproveWithDiscount,
-  onReject,
+  onClearApproval,
   dimmed,
   approvedCandidate,
   processingId,
 }) {
+  const isInvalid = c.review_status === "invalid";
   return (
     <div
       className={`w-full rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-300 ${
@@ -37,7 +38,6 @@ export default function CompactCandidatesTable({
               approvedCandidate.source_ref === c.source_ref;
 
             const isProcessing = processingId === (c.source_ref || c.source);
-
             const hasSelector = c.extra?.has_selector;
 
             return (
@@ -103,12 +103,12 @@ export default function CompactCandidatesTable({
                     {isSelected ? (
                       <button
                         disabled={isProcessing}
-                        onClick={() => onReject(c)}
+                        onClick={() => onClearApproval(c)}
                         className="px-3 py-1 rounded-lg text-xs border border-rose-300 text-rose-600 hover:bg-rose-100 hover:border-rose-400 transition-colors duration-200 flex items-center gap-1"
-                        title="رد کردن کاندید"
+                        title="لغو تأیید"
                       >
                         <XCircle className="w-4 h-4" />
-                        {isProcessing ? "در حال پردازش…" : "رد"}
+                        {isProcessing ? "در حال پردازش…" : "لغو تأیید"}
                       </button>
                     ) : (
                       <>
@@ -119,7 +119,7 @@ export default function CompactCandidatesTable({
                           title="تأیید کاندید"
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          {isProcessing ? "در حال پردازش…" : "تأیید"}
+                          {isProcessing ? "…" : "تأیید"}
                         </button>
                         <button
                           disabled={isProcessing}

@@ -1,4 +1,3 @@
-// src/components/priceReview/ProductRow.jsx
 import React, { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import axios from "../../utils/axiosInstance";
@@ -12,16 +11,10 @@ export default function ProductRow({ item, refetch }) {
   const [processingId, setProcessingId] = useState(null);
 
   const approveMutation = useMutation({
-    mutationFn: async ({ product_id, candidate, extra_percent }) => {
+    mutationFn: async ({ candidate }) => {
       setProcessingId(candidate.source_ref || candidate.source);
-      const body = {
-        candidate,
-        extra_percent,
-        sync_to_site: true, // <- حتماً sync بفرست
-      };
       const { data } = await axios.post(
-        `/price-review/products/${product_id}/approve/`,
-        body
+        `/price-review/candidates/${candidate.id}/approve/`
       );
       return data;
     },
@@ -31,50 +24,45 @@ export default function ProductRow({ item, refetch }) {
       await refetch();
     },
     onError: () => {
-      toast.error("خطا در ثبت/ارسال");
+      toast.error("خطا در ثبت تأیید");
       setProcessingId(null);
     },
   });
 
-  const rejectMutation = useMutation({
-    mutationFn: async ({ product_id, source, source_ref }) => {
-      setProcessingId(source_ref || source);
+  const clearApprovalMutation = useMutation({
+    mutationFn: async ({ product_id }) => {
       const { data } = await axios.post(
-        `/price-review/products/${product_id}/reject/`,
-        { source, source_ref }
+        `/price-review/products/${product_id}/clear-approval/`
       );
       return data;
     },
     onSuccess: async () => {
-      toast.success("مورد رد شد.");
+      toast.success("تأیید لغو شد.");
       setProcessingId(null);
       await refetch();
     },
     onError: () => {
-      toast.error("خطا در رد کردن");
+      toast.error("خطا در لغو تأیید");
       setProcessingId(null);
     },
   });
 
   const product = item.product;
   const candidates = item.candidates || [];
-  const ordered = [...(item.suggested_order || [])].sort((a, b) => {
+  const ordered = (
+    item.suggested_order && item.suggested_order.length > 0
+      ? [...item.suggested_order]
+      : candidates.map((_, i) => i)
+  ).sort((a, b) => {
     const priceA = Number(candidates[a]?.final_price || 0);
     const priceB = Number(candidates[b]?.final_price || 0);
     return priceB - priceA;
   });
+
   const approvedCandidate = item.approved_candidate || null;
 
-  const borderByStatus = {
-    approved: "border-emerald-200",
-    rejected: "border-rose-200",
-    pending: "border-gray-200",
-  }[item.review_status || "pending"];
-
   return (
-    <div
-      className={`rounded-xl ${borderByStatus} bg-white shadow-lg mb-4 transition-all duration-300 hover:shadow-xl`}
-    >
+    <div className="rounded-xl border border-gray-200 bg-white shadow-lg mb-4 transition-all duration-300 hover:shadow-xl">
       <div className="p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-12 h-12 rounded-lg bg-gray-100 overflow-hidden flex-shrink-0">
@@ -112,6 +100,7 @@ export default function ProductRow({ item, refetch }) {
           </div>
         </div>
       </div>
+
       <div className="px-4 pb-4">
         <CompactCandidatesTable
           ordered={ordered}
@@ -121,36 +110,29 @@ export default function ProductRow({ item, refetch }) {
           processingId={processingId}
           onApprove={(cand) =>
             approveMutation.mutate({
-              product_id: product.id,
               candidate: cand,
-              extra_percent: 0,
             })
           }
           onApproveWithDiscount={(cand) => {
             setModalCandidate(cand);
             setModalOpen(true);
           }}
-          onReject={(cand) =>
-            rejectMutation.mutate({
-              product_id: product.id,
-              source: cand.source,
-              source_ref: cand.source_ref || null,
-            })
+          onClearApproval={(cand) =>
+            clearApprovalMutation.mutate({ product_id: product.id })
           }
         />
       </div>
+
       <DiscountModal
         open={modalOpen}
         basePrice={modalCandidate?.base_price || modalCandidate?.final_price}
         candidate={modalCandidate}
         onClose={() => setModalOpen(false)}
-        onConfirm={({ extra_percent, source, source_ref }) => {
+        onConfirm={({ extra_percent }) => {
           if (!modalCandidate) return;
           approveMutation.mutate({
-            product_id: product.id,
-            candidate: { ...modalCandidate, source, source_ref },
+            candidate: { ...modalCandidate },
             extra_percent,
-            sync_to_site: true, // <- و اینجا هم حتماً sync بفرست
           });
           setModalOpen(false);
         }}

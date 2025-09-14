@@ -4,7 +4,6 @@ export default function Tabs({ statusTab, setStatusTab }) {
   const tabs = [
     { key: "pending", label: "در انتظار" },
     { key: "approved", label: "تأیید شده" },
-    { key: "rejected", label: "رد شده" },
     { key: "all", label: "همه" },
   ];
 
