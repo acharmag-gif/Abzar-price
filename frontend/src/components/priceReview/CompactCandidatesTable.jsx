@@ -1,3 +1,4 @@
+// src/components/priceReview/CompactCandidatesTable.jsx
 import SourcePill from "./SourcePill";
 import SmallBadge from "./SmallBadge";
 import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
@@ -12,14 +13,13 @@ export default function CompactCandidatesTable({
   approvedCandidate,
   processingId,
 }) {
-  const isInvalid = c.review_status === "invalid";
   return (
     <div
       className={`w-full rounded-xl border border-gray-200 bg-white shadow-lg transition-all duration-300 ${
-        dimmed ? "opacity-50" : ""
+        dimmed ? "opacity-50 pointer-events-none" : ""  // بهبود: disable interactions when dimmed
       }`}
     >
-      <table className="w-full text-sm">
+      <table className="w-full text-sm table-auto">
         <thead>
           <tr className="text-xs text-gray-600 bg-gray-50 border-b border-gray-200">
             <th className="px-4 py-3 text-left font-semibold">منبع</th>
@@ -32,6 +32,7 @@ export default function CompactCandidatesTable({
             const c = candidates[idx];
             if (!c || !c.final_price || Number(c.final_price) <= 0) return null;
 
+            const isInvalid = c.review_status === "invalid";
             const isSelected =
               approvedCandidate &&
               approvedCandidate.source === c.source &&
@@ -45,9 +46,11 @@ export default function CompactCandidatesTable({
                 key={idx}
                 className={`border-t last:border-b transition-colors duration-200 ${
                   isSelected
-                    ? "bg-emerald-50"
+                    ? "bg-emerald-50 hover:bg-emerald-100"
                     : hasSelector
-                    ? "bg-blue-50/50"
+                    ? "bg-blue-50/50 hover:bg-blue-100/50"
+                    : isInvalid
+                    ? "bg-rose-50 hover:bg-rose-100"
                     : "bg-white hover:bg-gray-50"
                 }`}
               >
@@ -59,7 +62,7 @@ export default function CompactCandidatesTable({
                       className="text-xs"
                     />
                     <div
-                      className="truncate max-w-[200px]"
+                      className="truncate max-w-[200px] md:max-w-[300px]"
                       title={
                         c.extra?.shop || c.extra?.list_title || c.source_label
                       }
@@ -69,19 +72,19 @@ export default function CompactCandidatesTable({
                       </div>
                     </div>
                     {isSelected && (
-                      <SmallBadge className="border-emerald-300 bg-emerald-100 text-emerald-700 flex items-center gap-1">
+                      <SmallBadge className="border-emerald-300 bg-emerald-100 text-emerald-700 flex items-center gap-1 text-xs px-2 py-0.5 rounded">
                         <CheckCircle2 className="w-3 h-3" />
                         تأیید شده
                       </SmallBadge>
                     )}
                     {c.price_changed && (
-                      <SmallBadge className="border-yellow-300 bg-yellow-100 text-yellow-700 flex items-center gap-1">
+                      <SmallBadge className="border-yellow-300 bg-yellow-100 text-yellow-700 flex items-center gap-1 text-xs px-2 py-0.5 rounded">
                         <AlertCircle className="w-3 h-3" />
                         قیمت تغییر کرده
                       </SmallBadge>
                     )}
                     {hasSelector && (
-                      <SmallBadge className="border-blue-300 bg-blue-100 text-blue-700 flex items-center gap-1">
+                      <SmallBadge className="border-blue-300 bg-blue-100 text-blue-700 flex items-center gap-1 text-xs px-2 py-0.5 rounded">
                         <svg
                           className="w-3 h-3"
                           fill="currentColor"
@@ -104,7 +107,9 @@ export default function CompactCandidatesTable({
                       <button
                         disabled={isProcessing}
                         onClick={() => onClearApproval(c)}
-                        className="px-3 py-1 rounded-lg text-xs border border-rose-300 text-rose-600 hover:bg-rose-100 hover:border-rose-400 transition-colors duration-200 flex items-center gap-1"
+                        className={`px-3 py-1 rounded-lg text-xs border border-rose-300 text-rose-600 hover:bg-rose-100 hover:border-rose-400 transition-colors duration-200 flex items-center gap-1 ${
+                          isProcessing ? "opacity-50 cursor-wait" : ""
+                        }`}
                         title="لغو تأیید"
                       >
                         <XCircle className="w-4 h-4" />
@@ -115,7 +120,9 @@ export default function CompactCandidatesTable({
                         <button
                           disabled={isProcessing}
                           onClick={() => onApprove(c)}
-                          className="px-3 py-1 rounded-lg text-xs bg-emerald-600 text-white hover:bg-emerald-700 transition-colors duration-200 flex items-center gap-1"
+                          className={`px-3 py-1 rounded-lg text-xs bg-emerald-600 text-white hover:bg-emerald-700 transition-colors duration-200 flex items-center gap-1 ${
+                            isProcessing ? "opacity-50 cursor-wait" : ""
+                          }`}
                           title="تأیید کاندید"
                         >
                           <CheckCircle2 className="w-4 h-4" />
@@ -124,7 +131,9 @@ export default function CompactCandidatesTable({
                         <button
                           disabled={isProcessing}
                           onClick={() => onApproveWithDiscount(c)}
-                          className="px-3 py-1 rounded-lg text-xs border border-gray-300 text-gray-600 hover:bg-blue-50 hover:border-blue-500 hover:text-blue-600 transition-colors duration-200"
+                          className={`px-3 py-1 rounded-lg text-xs border border-gray-300 text-gray-600 hover:bg-blue-50 hover:border-blue-500 hover:text-blue-600 transition-colors duration-200 ${
+                            isProcessing ? "opacity-50 cursor-wait" : ""
+                          }`}
                           title="تأیید با درصد تخفیف"
                         >
                           درصد

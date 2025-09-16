@@ -21,7 +21,7 @@ class PartnerInventoryItemAdmin(admin.ModelAdmin):
         "price",
         "is_available",
         "is_active",
-        "valid_until",
+        # "valid_until",
     )
     list_filter = ("is_active", "is_available")
     search_fields = ("reference__sku", "reference__name", "list__owner__username")

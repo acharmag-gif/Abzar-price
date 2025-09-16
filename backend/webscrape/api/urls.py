@@ -1,52 +1,36 @@
-# -*- coding: utf-8 -*-
+# webscrape/api/urls.py
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
 # --- Controllers / Views ---
 from webscrape.controllers import woo_controller, torob_controller
-
-# Products / Reference
 from webscrape.controllers.product_controller import (
     get_filtered_products_controller,
     get_filtered_product_ids_controller,
 )
 from webscrape.controllers.singel_Product import get_product_detail_controller
-
-# Update & Sync
 from webscrape.controllers.update_product_controller import (
     ProductUpdateSyncAPIView,
     ProductUpdateSyncByIdAPIView,
 )
-
-# Scraping
 from webscrape.controllers.woo_scraping_controller import ProductScrapeAPIView
-
-# Selector configs
 from webscrape.controllers.web_seclector_controller import (
     SelectorConfigListCreateAPIView,
     SelectorConfigRetrieveUpdateDestroyAPIView,
 )
-
-# Company price
 from webscrape.controllers.company_price_controller import (
     add_company_price_view,
     update_company_price_view,
     get_company_prices_by_brand,
 )
-
-# Brands & Sites
 from webscrape.controllers.brand_controller import get_brands
 from webscrape.controllers.site_controller import (
     SiteListCreateAPIView,
     SiteRetrieveUpdateDestroyAPIView,
 )
-
-# Reference product(s)
 from webscrape.controllers.product_reference_controller import (
     get_reference_products_controller,
 )
-
-# Accounts / Auth
 from webscrape.controllers.accounts_controller import (
     SignupView,
     CreateAdminUserView,
@@ -56,51 +40,36 @@ from webscrape.controllers.accounts_controller import (
     ProtectedResourceView,
     ListUsersView,
 )
-
-# SKU / users
 from webscrape.controllers.sku_controller import get_reference_by_sku
 from webscrape.controllers.UpdateUserRole_controller import UpdateUserView
-
-# Partner inventory
 from webscrape.controllers.partner_inventory_controller import (
     PartnerInventoryListViewSet,
     PartnerInventoryItemViewSet,
     ReferenceSearchView,
     ReferenceSearchIdsView,
 )
-
-# Mirror
-from webscrape.controllers.mirror_controller import (
-    MirrorBindingViewSet,
-    MirrorPendingChangeViewSet,
-    MirrorChangeLogViewSet,
-)
-
-# Bulk operations
 from webscrape.controllers.bulk_operations_controller import (
     BulkProductActionsAPIView as BulkUpdateView,
     TaskStatusView,
 )
-
-# Categories
 from webscrape.controllers.category_controller import get_categories
-
-# Price review
 from webscrape.controllers.price_review_controller import (
-    ApproveCandidateAPIView, ClearApprovalAPIView, EnterPendingAPIView, PriceReviewCoworkersAPIView, PriceReviewProductsListAPIView, PriceReviewSitesAPIView
+    ApproveCandidateAPIView,
+    ClearApprovalAPIView,
+    EnterPendingAPIView,
+    PriceReviewCoworkersAPIView,
+    PriceReviewProductsListAPIView,
+    PriceReviewSitesAPIView,
+    InvalidateCandidateAPIView,
+    ValidateCandidateAPIView,
+    CoworkerCandidatesForProductAPIView,
 )
 
-# --- DRF Router ---
+# --- Routers ---
 router = DefaultRouter()
-
-# Partner inventory
 router.register(r"partner-lists", PartnerInventoryListViewSet, basename="partner-list")
 router.register(r"partner-items", PartnerInventoryItemViewSet, basename="partner-item")
-
-# Mirror
-router.register(r"mirror/bindings", MirrorBindingViewSet, basename="mirror-bindings")
-router.register(r"mirror/pendings", MirrorPendingChangeViewSet, basename="mirror-pendings")
-router.register(r"mirror/logs", MirrorChangeLogViewSet, basename="mirror-logs")
+# Mirror endpoints حذف شدند
 
 urlpatterns = [
     # --- Auth ---
@@ -113,7 +82,7 @@ urlpatterns = [
     path("users/", ListUsersView.as_view(), name="list_users"),
     path("users/<int:id>/role/", UpdateUserView.as_view(), name="update-user-role"),
 
-    # --- Products / Reference & IDs (Select-All) ---
+    # --- Products / Reference & IDs ---
     path("filtered-products/", get_filtered_products_controller.as_view(), name="filtered-products"),
     path("filtered-products/ids/", get_filtered_product_ids_controller.as_view(), name="filtered-products-ids"),
     path("products/<int:pk>/", get_product_detail_controller, name="product_detail"),
@@ -148,22 +117,25 @@ urlpatterns = [
     # --- Categories ---
     path("categories/", get_categories, name="get_categories"),
 
-    # --- Bulk operations (includes select_all + non-reference by site_id) ---
+    # --- Bulk operations ---
     path("products/bulk/", BulkUpdateView.as_view(), name="products-bulk"),
     path("products/bulk/tasks/<str:task_id>/", TaskStatusView.as_view(), name="products-bulk-task-status"),
 
-    # --- Extra search endpoints (partner inventory helpers) ---
+    # --- Extra search endpoints ---
     path("reference-search/", ReferenceSearchView.as_view(), name="reference-search"),
     path("reference-search/ids/", ReferenceSearchIdsView.as_view(), name="reference-search-ids"),
 
     # --- Price Review ---
-    path("price-review/candidates/<int:candidate_id>/approve/", ApproveCandidateAPIView.as_view(),name="price-review-candidate-approve"),
-    path("price-review/products/<int:product_id>/clear-approval/", ClearApprovalAPIView.as_view(),name="price-review-clear-approval"),
-    path("price-review/products/<int:product_id>/enter-pending/", EnterPendingAPIView.as_view(),name="price-review-enter-pending"),
-        path("price-review/products/", PriceReviewProductsListAPIView.as_view()),
-    path("price-review/sites/", PriceReviewSitesAPIView.as_view()),
-    path("price-review/coworkers/", PriceReviewCoworkersAPIView.as_view()),
-    
+    path("price-review/candidates/<int:candidate_id>/approve/", ApproveCandidateAPIView.as_view(), name="price-review-candidate-approve"),
+    path("price-review/candidates/<int:candidate_id>/invalidate/", InvalidateCandidateAPIView.as_view(), name="price-review-candidate-invalidate"),
+    path("price-review/candidates/<int:candidate_id>/validate/", ValidateCandidateAPIView.as_view(), name="price-review-candidate-validate"),
+    path("price-review/products/<int:product_id>/clear-approval/", ClearApprovalAPIView.as_view(), name="price-review-clear-approval"),
+    path("price-review/products/<int:product_id>/enter-pending/", EnterPendingAPIView.as_view(), name="price-review-enter-pending"),
+    path("price-review/products/", PriceReviewProductsListAPIView.as_view(), name="price-review-products"),
+    path("price-review/sites/", PriceReviewSitesAPIView.as_view(), name="price-review-sites"),
+    path("price-review/coworkers/", PriceReviewCoworkersAPIView.as_view(), name="price-review-coworkers"),
+    path("price-review/product/<int:product_id>/coworker-candidates/",CoworkerCandidatesForProductAPIView.as_view(),name="coworker-candidates-for-product",),
+
     # --- DRF routers ---
     path("", include(router.urls)),
 ]

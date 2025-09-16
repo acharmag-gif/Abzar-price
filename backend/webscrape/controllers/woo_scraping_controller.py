@@ -1,8 +1,11 @@
+# webscrape/controllers/woo_scraping_controller.py
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from webscrape.models import Product
 from webscrape.services.woo_scraping_service import ScrapeService
+from webscrape.services.offer_ingest_service import ingest_offer
+from webscrape.utils import parse_price
 import logging
 
 logger = logging.getLogger(__name__)
@@ -24,12 +27,19 @@ class ProductScrapeAPIView(APIView):
 
         try:
             scraped_data = ScrapeService.scrape_product_info(url)
-            ScrapeService.save_offer(product, scraped_data, url)
+            final_price = parse_price(scraped_data.get("sale_price")) or parse_price(scraped_data.get("regular_price"))
+
+            ingest_offer(
+                product=product,
+                source="selector",
+                source_ref=url,
+                base_price=final_price,
+                metadata=scraped_data,
+            )
 
             return Response(scraped_data, status=status.HTTP_200_OK)
 
         except ValueError as e:
-            # این بخش به درستی خطای "No selector config found..." را مدیریت می‌کند
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Unexpected error in scraping: {e}")

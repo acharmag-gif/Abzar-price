@@ -1,13 +1,12 @@
 from decimal import Decimal
 from django.db import transaction
-from ..models import Product, Category, Brand, Tag, ProductPriceHistory, ReferenceProduct, Offer
-
+from ..models import Product, Category, Brand, Tag, ProductPriceHistory, ReferenceProduct
+from .offer_ingest_service import ingest_offer  # جایگزین Offer قدیمی
 
 def parse_price(price_str):
     if not price_str:
         return Decimal("0")
     return Decimal(str(price_str).replace(",", "").replace("٫", "").replace(" ", ""))
-
 
 def get_or_create_category(cat_data, site):
     woo_id = cat_data.get("id")
@@ -21,7 +20,6 @@ def get_or_create_category(cat_data, site):
     )
     return obj
 
-
 def get_or_create_brand(brand_data, site):
     woo_id = brand_data.get("id")
     obj, _ = Brand.objects.get_or_create(
@@ -34,7 +32,6 @@ def get_or_create_brand(brand_data, site):
     )
     return obj
 
-
 def get_or_create_tag(tag_data, site):
     woo_id = tag_data.get("id")
     obj, _ = Tag.objects.get_or_create(
@@ -46,7 +43,6 @@ def get_or_create_tag(tag_data, site):
         },
     )
     return obj
-
 
 def product_has_changes(product, data):
     if product.name != data.get("name"): return True
@@ -63,7 +59,6 @@ def product_has_changes(product, data):
     if product.image_url != image_url: return True
     if product.status != data.get("status"): return True
     return False
-
 
 def save_product(product_data, site):
     if product_data.get("status") != "publish":
@@ -122,23 +117,16 @@ def save_product(product_data, site):
 
     return product
 
-
 def save_price_history(product, price_str):
     price = parse_price(price_str)
     last_price_entry = ProductPriceHistory.objects.filter(product=product).order_by("-recorded_at").first()
     if not last_price_entry or last_price_entry.price != price:
         ProductPriceHistory.objects.create(product=product, price=price)
 
-
-def save_offer(product, shop_name, price):
-    price = parse_price(price)
-    Offer.objects.create(product=product, shop_name=shop_name, price=price)
-
-
-def process_product_data(product_data, offers_data=[], site=None):
+def process_product_data(product_data, offers_data=None, site=None):
     if site is None:
         raise ValueError("پارامتر site برای ذخیره محصول الزامی است.")
-    
+
     with transaction.atomic():
         product = save_product(product_data, site)
         if not product:
@@ -148,12 +136,21 @@ def process_product_data(product_data, offers_data=[], site=None):
         if price_str:
             save_price_history(product, price_str)
 
-        for offer in offers_data:
-            shop_name = offer.get("shop_name")
-            price = offer.get("price")
-            if shop_name and price:
-                save_offer(product, shop_name, price)
+        # پیشنهادهای ورودی (جایگزین Offer → PriceReviewCandidate)
+        if offers_data:
+            for offer in offers_data:
+                shop_name = offer.get("shop_name")
+                price = offer.get("price")
+                if shop_name and price:
+                    ingest_offer(
+                        product=product,
+                        source="selector",
+                        source_ref=product.permalink or "",
+                        base_price=parse_price(price),
+                        metadata={"shop_name": shop_name},
+                    )
 
+        # اتصال به ReferenceProduct در صورت وجود
         if product.sku:
             try:
                 reference = ReferenceProduct.objects.get(sku=product.sku)

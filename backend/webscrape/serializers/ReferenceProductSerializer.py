@@ -1,3 +1,4 @@
+# webscrape/serializers/ReferenceProductSerializer.py
 from rest_framework import serializers
 from ..models import ReferenceProduct
 from .product_serializers import ProductSerializer
@@ -15,8 +16,8 @@ class ReferenceProductSerializer(serializers.ModelSerializer):
         # فقط محصولات غیرمرجع
         related_qs = obj.related_products.filter(site__is_reference=False)
         related_qs = related_qs.select_related("site", "brand").prefetch_related(
-            "categories", "tags", "price_history", "offers", "company_prices"
-        )[:10]
+            "categories", "tags", "price_history", "company_prices"
+        )[:10]  # ❌ "offers" حذف شد
         return ProductSerializer(related_qs, many=True, context=self.context).data
 
     def get_all_prices(self, obj):
@@ -37,9 +38,11 @@ class ReferenceProductSerializer(serializers.ModelSerializer):
             seen.add(key)
             prices.append(entry)
 
-        for p in obj.related_products.filter(site__is_reference=False).select_related("site").prefetch_related(
-            "price_history", "offers", "company_prices"
-        ):
+        qs = obj.related_products.filter(site__is_reference=False).select_related("site").prefetch_related(
+            "price_history", "company_prices"   # ❌ "offers" حذف شد
+        )
+
+        for p in qs:
             ps = ProductSerializer(p, context=self.context).data
             for item in ps.get("all_prices", []):
                 add({

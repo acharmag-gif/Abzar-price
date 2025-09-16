@@ -3,6 +3,7 @@ from __future__ import annotations
 from rest_framework import serializers
 from webscrape.models import Product
 from webscrape.services.rule_profiles import PROFILES
+from webscrape.models import PriceReviewCandidate
 
 
 class ProductLiteSerializer(serializers.ModelSerializer):
@@ -32,15 +33,44 @@ class ProductLiteSerializer(serializers.ModelSerializer):
 
 class CandidateSerializer(serializers.Serializer):
     source = serializers.CharField()
-    source_label = serializers.CharField()
+    source_label = serializers.CharField(required=False, default="پیشنهاد عمومی")  # فیکس: اختیاری با default
     source_ref = serializers.CharField(allow_null=True, required=False)
     base_price = serializers.IntegerField()
     final_price = serializers.IntegerField()
-    adjustment_percent = serializers.DecimalField(max_digits=6, decimal_places=2)
     confidence = serializers.IntegerField(required=False, allow_null=True)
     is_outlier = serializers.BooleanField(required=False)
-    # extra می‌تونه mixed باشه؛ برای جلوگیری از ValidationError:
     extra = serializers.JSONField(required=False)
+    decided_by = serializers.StringRelatedField(read_only=True)
+    class Meta:
+        model = PriceReviewCandidate
+        fields = [
+            "id",
+            "source",
+            "source_ref",
+            "base_price",
+            "final_price",
+            "status",
+            "created_at",
+            "decided_at",
+            "expires_at",
+            "is_invalid",
+            "metadata",
+            "decided_by",
+        ]
+    # بهبود: override برای derive source_label از source اگر موجود نباشه
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not data.get('source_label'):  # اگر source_label خالی باشه، derive کن
+            source = data.get('source', '').lower()
+            if source == 'coworker':
+                data['source_label'] = 'پیشنهاد همکار'
+            elif source == 'torob':
+                data['source_label'] = 'پیشنهاد ترب'
+            elif source == 'selector':
+                data['source_label'] = 'پیشنهاد سلکتور'
+            else:
+                data['source_label'] = 'پیشنهاد عمومی'
+        return data
 
 
 class ProductWithCandidatesSerializer(serializers.Serializer):

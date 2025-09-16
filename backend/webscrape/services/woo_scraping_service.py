@@ -1,13 +1,15 @@
 # webscrape/services/woo_scraping_service.py
-
+# -*- coding: utf-8 -*-
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 from bs4 import BeautifulSoup
 from webscrape.models import SelectorConfig
 from webscrape.utils import parse_price
+from webscrape.services.offer_ingest_service import ingest_offer
 import logging
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
+
 
 class ScrapeService:
     @staticmethod
@@ -16,9 +18,7 @@ class ScrapeService:
         parsed_url = urlparse(url)
         base_url = f"{parsed_url.scheme}://{parsed_url.netloc}/"
 
-        # پیدا کردن کانفیگ سلکتور بر اساس دامنه اصلی
         selector_config = SelectorConfig.objects.filter(url_pattern=base_url).first()
-
         if not selector_config:
             raise ValueError(f"No selector config found for URL pattern: {base_url}")
 
@@ -38,7 +38,7 @@ class ScrapeService:
             finally:
                 browser.close()
 
-        soup = BeautifulSoup(html, 'html.parser')
+        soup = BeautifulSoup(html, "html.parser")
 
         # استخراج نام محصول
         title_tag = soup.select_one(selector_config.title_selector)
@@ -59,25 +59,34 @@ class ScrapeService:
 
         return {
             "product_name": product_name,
-            # استفاده از shop_name از کانفیگ سلکتور
-            "shop_name": selector_config.shop_name if hasattr(selector_config, 'shop_name') else "Unknown",
+            "shop_name": getattr(selector_config, "shop_name", "Unknown"),
             "regular_price": regular_price_text or "0",
             "sale_price": sale_price_text,
         }
 
     @staticmethod
     def save_offer(product, scraped_data, url):
-        from webscrape.models import Offer
-        
-        # منطق جدید برای ذخیره قیمت: اگر قیمت تخفیف وجود داشت، آن را ذخیره کن، در غیر این صورت قیمت اصلی را ذخیره کن
-        final_price = parse_price(scraped_data.get("sale_price")) if scraped_data.get("sale_price") else parse_price(scraped_data.get("regular_price"))
+        """
+        ذخیره پیشنهاد به صورت Candidate
+        """
+        regular_price = parse_price(scraped_data.get("regular_price"))
+        sale_price = parse_price(scraped_data.get("sale_price")) if scraped_data.get("sale_price") else None
+        final_price = sale_price or regular_price
 
-        Offer.objects.create(
-            product=product,
-            shop_name=scraped_data.get("shop_name", "Unknown"),
-            price=final_price,
-            regular_price=parse_price(scraped_data.get("regular_price")),
-            sale_price=parse_price(scraped_data.get("sale_price")),
-            product_name=scraped_data.get("product_name", "Unnamed Product"),
-            url=url,
+        if final_price <= 0:
+            return None
+
+        return ingest_offer(
+            product_id=product.id,
+            source="woo",
+            source_ref=url,
+            base_price=int(regular_price or final_price),
+            final_price=int(final_price),
+            metadata={
+                "provider": "woo",
+                "shop": scraped_data.get("shop_name", "Unknown"),
+                "product_name": scraped_data.get("product_name", ""),
+                "url": url,
+            },
+            auto_enter_pending=True,
         )

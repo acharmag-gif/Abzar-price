@@ -3,7 +3,7 @@ from __future__ import annotations
 from django.db import transaction
 from django.core.cache import caches
 from webscrape.models import MirrorBinding
-from webscrape.tasks.mirror_tasks import detect_changes_for_binding_task
+from webscrape.tasks.partner_inventory_tasks import detect_changes_for_binding_task
 
 DEBOUNCE_TTL = 5
 _cache = caches["default"]

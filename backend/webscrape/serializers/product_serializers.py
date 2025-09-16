@@ -6,10 +6,15 @@ from rest_framework import serializers
 from django.core.validators import MinValueValidator, MaxValueValidator
 
 from ..models import (
-    Product, Category, Brand, Tag, ProductPriceHistory,
-    Site, CompanyPrice, ReferenceProduct
+    Product,
+    Category,
+    Brand,
+    Tag,
+    ProductPriceHistory,
+    Site,
+    CompanyPrice,
+    ReferenceProduct,
 )
-from .offer_serializers import OfferSerializer
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -38,6 +43,7 @@ class ProductPriceHistorySerializer(serializers.ModelSerializer):
 
 class CompanyPriceFlatSerializer(serializers.ModelSerializer):
     """فقط برای بازگرداندن جزئیات آخرین قیمت شرکت در all_prices"""
+
     class Meta:
         model = CompanyPrice
         fields = ["id", "price", "carton_count", "created_at", "is_available"]
@@ -48,14 +54,13 @@ class ProductSerializer(serializers.ModelSerializer):
     brand = BrandSerializer(read_only=True)
     tags = TagSerializer(many=True, read_only=True)
     price_history = ProductPriceHistorySerializer(many=True, read_only=True)
-    offers = OfferSerializer(many=True, read_only=True)
 
     site_id = serializers.IntegerField(source="site.id", read_only=True)
     site_name = serializers.CharField(source="site.name", read_only=True)
 
     # فیلدهای تخت و سریع برای جدول
-    latest_company_price = serializers.SerializerMethodField()             # عدد
-    latest_company_available = serializers.SerializerMethodField()         # bool
+    latest_company_price = serializers.SerializerMethodField()  # عدد
+    latest_company_available = serializers.SerializerMethodField()  # bool
     latest_company_price_created_at = serializers.SerializerMethodField()  # datetime
 
     reference_product_sku = serializers.SerializerMethodField()
@@ -68,20 +73,31 @@ class ProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = [
             "id",
-            "site", "site_id", "site_name",
-            "woo_id", "name", "permalink", "type", "sku",
-            "price", "regular_price", "sale_price", "use_company_price",
+            "site",
+            "site_id",
+            "site_name",
+            "woo_id",
+            "name",
+            "permalink",
+            "type",
+            "sku",
+            "price",
+            "regular_price",
+            "sale_price",
+            "use_company_price",
             "discount_percent",
-            "brand", "categories", "tags",
-            "image_url", "status",
-            "stock_quantity", "stock_status",
+            "brand",
+            "categories",
+            "tags",
+            "image_url",
+            "status",
+            "stock_quantity",
+            "stock_status",
             "in_stock",
-            "price_history", "offers",
-
+            "price_history",
             "latest_company_price",
             "latest_company_available",
             "latest_company_price_created_at",
-
             "reference_product_sku",
             "all_prices",
         ]
@@ -135,38 +151,50 @@ class ProductSerializer(serializers.ModelSerializer):
 
         latest_cp = self._latest_cp(obj)
         if latest_cp:
-            add({
-                "source": "company_latest",
-                "price": latest_cp.price,
-                "created_at": latest_cp.created_at,
-                "carton_count": latest_cp.carton_count,
-                "is_available": latest_cp.is_available,
-                "id": latest_cp.id,
-            })
+            add(
+                {
+                    "source": "company_latest",
+                    "price": latest_cp.price,
+                    "created_at": latest_cp.created_at,
+                    "carton_count": latest_cp.carton_count,
+                    "is_available": latest_cp.is_available,
+                    "id": latest_cp.id,
+                }
+            )
 
         for ph in obj.price_history.all():
-            add({
-                "source": "history",
-                "price": ph.price,
-                "recorded_at": ph.recorded_at,
-            })
+            add(
+                {
+                    "source": "history",
+                    "price": ph.price,
+                    "recorded_at": ph.recorded_at,
+                }
+            )
 
-        for off in obj.offers.all():
-            add({
-                "source": "offer",
-                "price": off.price,
-                "shop_name": off.shop_name,
-                "url": off.url,
-                "created_at": off.created_at,
-            })
-
+            # ⚡️ جایگزین Offer: الان همه پیشنهادها توی PriceReviewCandidate می‌رن
+        if hasattr(obj, "candidates"):
+            for cand in obj.candidates.all():
+                add(
+                    {
+                        "source": cand.source,
+                        "price": cand.final_price,
+                        "created_at": cand.created_at,
+                        "decided_at": cand.decided_at,
+                        "expires_at": cand.expires_at,
+                        "is_invalid": cand.is_invalid,
+                        "status": cand.status,
+                        "decided_by": (
+                            cand.decided_by.username if cand.decided_by else None
+                        ),
+                        "shop_name": (
+                            cand.metadata.get("shop_name") if cand.metadata else None
+                        ),
+                        "url": cand.source_ref,
+                    }
+                )
         return prices
 
     def get_in_stock(self, obj: Product) -> bool:
-        """
-        اگر stock_status موجود باشد از آن می‌خوانیم؛
-        در غیر این صورت از آخرین CompanyPrice.is_available استفاده می‌کنیم.
-        """
         if getattr(obj, "stock_status", None):
             return str(obj.stock_status).lower() == "instock"
         cp = self._latest_cp(obj)
@@ -177,26 +205,47 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
     site_id = serializers.IntegerField(write_only=True, required=False)
     woo_id = serializers.IntegerField(required=False)
 
-    brand = serializers.PrimaryKeyRelatedField(queryset=Brand.objects.all(), required=False, allow_null=True)
-    categories = serializers.PrimaryKeyRelatedField(queryset=Category.objects.all(), many=True, required=False)
-    tags = serializers.PrimaryKeyRelatedField(queryset=Tag.objects.all(), many=True, required=False)
+    brand = serializers.PrimaryKeyRelatedField(
+        queryset=Brand.objects.all(), required=False, allow_null=True
+    )
+    categories = serializers.PrimaryKeyRelatedField(
+        queryset=Category.objects.all(), many=True, required=False
+    )
+    tags = serializers.PrimaryKeyRelatedField(
+        queryset=Tag.objects.all(), many=True, required=False
+    )
 
     use_company_price = serializers.BooleanField(required=False)
-    regular_price = serializers.DecimalField(max_digits=20, decimal_places=0, required=False, allow_null=True)
-    sale_price = serializers.DecimalField(max_digits=20, decimal_places=0, required=False, allow_null=True)
+    regular_price = serializers.DecimalField(
+        max_digits=20, decimal_places=0, required=False, allow_null=True
+    )
+    sale_price = serializers.DecimalField(
+        max_digits=20, decimal_places=0, required=False, allow_null=True
+    )
     discount_percent = serializers.DecimalField(
-        max_digits=5, decimal_places=2, required=False, allow_null=True,
-        validators=[MinValueValidator(0), MaxValueValidator(100)]
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
     )
 
     class Meta:
         model = Product
         fields = [
-            "woo_id", "name",
-            "regular_price", "sale_price",
-            "stock_status", "stock_quantity", "status",
-            "site_id", "brand", "categories", "tags",
-            "use_company_price", "discount_percent",
+            "woo_id",
+            "name",
+            "regular_price",
+            "sale_price",
+            "stock_status",
+            "stock_quantity",
+            "status",
+            "site_id",
+            "brand",
+            "categories",
+            "tags",
+            "use_company_price",
+            "discount_percent",
         ]
 
     def validate(self, data):
@@ -205,10 +254,14 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
                 data[k] = None
 
         if data.get("regular_price") is not None and data["regular_price"] <= 0:
-            raise serializers.ValidationError({"regular_price": "قيمت اصلي بايد بزرگتر از صفر باشد"})
+            raise serializers.ValidationError(
+                {"regular_price": "قيمت اصلي بايد بزرگتر از صفر باشد"}
+            )
 
         if data.get("sale_price") is not None and data["sale_price"] < 0:
-            raise serializers.ValidationError({"sale_price": "قيمت فروش نمي تواند منفي باشد"})
+            raise serializers.ValidationError(
+                {"sale_price": "قيمت فروش نمي تواند منفي باشد"}
+            )
 
         if data.get("regular_price") and data.get("sale_price") is not None:
             if data["sale_price"] >= data["regular_price"]:
@@ -218,9 +271,13 @@ class ProductUpdateSerializer(serializers.ModelSerializer):
         if "stock_quantity" in data:
             try:
                 if int(data["stock_quantity"]) < 0:
-                    raise serializers.ValidationError({"stock_quantity": "تعداد موجودي نمي تواند منفي باشد"})
+                    raise serializers.ValidationError(
+                        {"stock_quantity": "تعداد موجودي نمي تواند منفي باشد"}
+                    )
             except (TypeError, ValueError):
-                raise serializers.ValidationError({"stock_quantity": "تعداد موجودي نامعتبر است"})
+                raise serializers.ValidationError(
+                    {"stock_quantity": "تعداد موجودي نامعتبر است"}
+                )
 
         if "site_id" in data:
             site = Site.objects.filter(id=data["site_id"]).first()

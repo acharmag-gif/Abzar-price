@@ -317,9 +317,9 @@ def upsert_pending_from_partner_update(
 
         pending.status = "pending"
         pending.applied_at = None
-        pending.decided_by = None
-        pending.decided_note = None
-        pending.detected_at = timezone.now()
+        # pending.decided_by = None
+        # pending.decided_note = None
+        # pending.detected_at = timezone.now()
         pending.expires_at = timezone.now() + timedelta(days=PENDING_TTL_DAYS)
         pending.save()
 
@@ -473,9 +473,9 @@ def approve_pending(
         # 3) بستن پندینگ
         pending.status = "approved"
         pending.applied_at = timezone.now()
-        pending.decided_by = actor
-        pending.decided_note = note or pending.decided_note
-        pending.save(update_fields=["status","applied_at","decided_by","decided_note"])
+        # pending.decided_by = actor
+        # pending.decided_note = note or pending.decided_note
+        pending.save(update_fields=["status","applied_at","decided_note"])
 
         # 4) snapshot بایند
         if binding:
@@ -520,9 +520,7 @@ def reject_pending(reference_id: int, actor: Optional[User] = None, note: str = 
             return
 
         pending.status = "rejected"
-        pending.decided_by = actor
-        pending.decided_note = note or pending.decided_note
-        pending.save(update_fields=["status", "decided_by", "decided_note"])
+        pending.save(update_fields=["status", ])
 
         _create_changelog(
             action="reject",

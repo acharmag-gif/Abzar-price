@@ -7,9 +7,29 @@ export function usePriceReviewList(params) {
   return useQuery({
     queryKey: ["price-review", params],
     queryFn: async () => {
-      const { data } = await axios.get("/price-review/products/", { params });
-      return data;
+      try {
+        const { data } = await axios.get("/price-review/products/", { params });
+        if (data && typeof data === "object") return data;
+        return {
+          results: [],
+          count: 0,
+          page: params?.page ?? 1,
+          limit: params?.limit ?? 10,
+        };
+      } catch (err) {
+        toast.error("عدم دسترسی به لیست مرور قیمت‌ها (API 404/خطا)");
+        return {
+          results: [],
+          count: 0,
+          page: params?.page ?? 1,
+          limit: params?.limit ?? 10,
+          _fetchError: true,
+          _errorMessage:
+            err?.response?.data?.detail || err?.message || "Request failed",
+        };
+      }
     },
+    retry: 1,  // بهبود: retry یک بار
     staleTime: 15_000,
     keepPreviousData: true,
   });
@@ -50,5 +70,23 @@ export function useSitesForFilter() {
       console.error("sites fetch error:", err);
       toast.error("خطا در دریافت فهرست سایت‌ها — بعداً تلاش کنید.");
     },
+  });
+}
+
+export function useCoworkerCandidates(productId, opts = {}) {
+  return useQuery({
+    queryKey: ["coworker-candidates", productId],
+    queryFn: async () => {
+      if (!productId) return null;
+      const { data } = await axios.get(
+        `/price-review/product/${productId}/coworker-candidates/`,  // تغییر: product بدون s
+        { params: { order: opts.order || "newest", include_stats: 1 } }
+      );
+      return data;
+    },
+    enabled: Boolean(productId),
+    staleTime: 30_000,
+    retry: 1,  // بهبود
+    onError: () => toast.error("خطا در بارگذاری پیشنهادهای coworker"),
   });
 }

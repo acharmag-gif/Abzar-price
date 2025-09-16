@@ -174,15 +174,25 @@ CELERY_BEAT_SCHEDULE = {
         "task": "webscrape.tasks.mirror_tasks.expire_old_pendings_task",
         "schedule": crontab(hour=3, minute=0),  # هر روز 03:00 به وقت تهران
     },
+    "expire-candidates-daily": {
+        "task": "price_review.expire_candidates_daily",
+        "schedule": 60 * 60 * 24,  # روزی یکبار
+    },
+    "cleanup-rejected-candidates": {
+        "task": "price_review.cleanup_rejected_candidates",
+        "schedule": 60 * 60 * 24,  # روزی یکبار
+    },
 }
 
 
-CELERY_BEAT_SCHEDULE.update({
-    "purge-price-review-logs-daily": {
-        "task": "webscrape.tasks.cleanup_tasks.purge_price_review_logs",
-        "schedule": 24*60*60,  # روزی یکبار
-    },
-})
+CELERY_BEAT_SCHEDULE.update(
+    {
+        "purge-price-review-logs-daily": {
+            "task": "webscrape.tasks.cleanup_tasks.purge_price_review_logs",
+            "schedule": 24 * 60 * 60,  # روزی یکبار
+        },
+    }
+)
 
 FTS_CONFIG = "persian"  # همون کانفیگ که ساختی (unaccent + simple)
 FTS_MAX_LIMIT = 200
