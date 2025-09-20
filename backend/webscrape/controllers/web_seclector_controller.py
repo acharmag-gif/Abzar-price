@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import viewsets # ModelViewSet یک جایگزین بهتر است
 from ..serializers.SelectorConfigSerializer import SelectorConfigSerializer
-from ..services.web_seclector_service import SelectorConfigService
+from ..services.selector_config_service import SelectorConfigService
 
 class SelectorConfigViewSet(viewsets.ModelViewSet):
     queryset = SelectorConfigService.list_all()

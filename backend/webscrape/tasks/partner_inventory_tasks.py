@@ -7,7 +7,7 @@ from celery import shared_task
 from django.db import transaction
 
 from webscrape.models import PartnerInventoryItem
-from webscrape.services.offer_ingest_service import ingest_offer
+from webscrape.services.ingestion_service import ingest_offer
 
 log = logging.getLogger(__name__)
 

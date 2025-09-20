@@ -3,6 +3,7 @@ from django.contrib.auth.admin import UserAdmin
 from .models import CustomUser
 from webscrape.models import PartnerInventoryList, PartnerInventoryItem
 
+
 admin.site.register(CustomUser, UserAdmin)
 
 
@@ -18,10 +19,11 @@ class PartnerInventoryItemAdmin(admin.ModelAdmin):
         "id",
         "list",
         "reference",
-        "price",
+        "regular_price",
+        "sale_price",
+        "price",   # ✅ جایگزین price
         "is_available",
         "is_active",
-        # "valid_until",
     )
     list_filter = ("is_active", "is_available")
     search_fields = ("reference__sku", "reference__name", "list__owner__username")

@@ -4,8 +4,8 @@ from rest_framework.response import Response
 from rest_framework import status
 from webscrape.models import Product
 from webscrape.services.woo_scraping_service import ScrapeService
-from webscrape.services.offer_ingest_service import ingest_offer
-from webscrape.utils import parse_price
+from webscrape.services.ingestion_service import ingest_offer
+from webscrape.utils.scrap import parse_price
 import logging
 
 logger = logging.getLogger(__name__)

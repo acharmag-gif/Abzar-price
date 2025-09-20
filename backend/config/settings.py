@@ -6,7 +6,7 @@ from corsheaders.defaults import default_headers
 from celery.schedules import crontab
 import os
 
-
+# ====================== Base ======================
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 env = environ.Env(
@@ -15,14 +15,14 @@ env = environ.Env(
 )
 env.read_env(BASE_DIR / ".env")
 
-# -------- Core / Security --------
+# ====================== Core / Security ======================
 SECRET_KEY = env("SECRET_KEY", default="change-me")
 DEBUG = env.bool("DEBUG", default=True)
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "*"])
 
-# -------- Apps --------
+# ====================== Installed Apps ======================
 INSTALLED_APPS = [
-    # Django
+    # Django core
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -33,16 +33,17 @@ INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
-    "django_celery_beat",  # Beat schedule در Postgres
+    "django_celery_beat",  # Celery Beat schedule storage
+    "channels",
     # Local apps
     "webscrape",
 ]
 
+# ====================== Middleware ======================
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
-    # CORS باید قبل از Common/CSRFMiddleware باشد
-    "corsheaders.middleware.CorsMiddleware",
+    "corsheaders.middleware.CorsMiddleware",  # CORS باید قبل از Common/CSRF
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -50,8 +51,8 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
+# ====================== Templates ======================
 ROOT_URLCONF = "config.urls"
-
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -69,8 +70,9 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
 
-# -------- Database (Postgres via .env) --------
+# ====================== Database ======================
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -82,7 +84,9 @@ DATABASES = {
     }
 }
 
-# -------- Auth / Passwords --------
+# ====================== Auth ======================
+AUTH_USER_MODEL = "webscrape.CustomUser"
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
@@ -91,25 +95,25 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
-AUTH_USER_MODEL = "webscrape.CustomUser"
 
-# -------- I18N / TZ --------
+# ====================== I18N / TZ ======================
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Tehran"
 USE_I18N = True
 USE_TZ = True
 
-# -------- Static --------
+# ====================== Static ======================
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# -------- DRF / JWT --------
+# ====================== DRF / JWT ======================
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
 }
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=720),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
@@ -118,31 +122,24 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
-# -------- CORS / CSRF (from .env) --------
+# ====================== CORS / CSRF ======================
 CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=DEBUG)
 
-# اگر allow_all خاموش است، لیست ORIGINS از env گرفته می‌شود
 if not CORS_ALLOW_ALL_ORIGINS:
     CORS_ALLOWED_ORIGINS = env.list(
         "CORS_ALLOWED_ORIGINS",
-        default=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ],
+        default=["http://localhost:5173", "http://127.0.0.1:5173"],
     )
 
 CSRF_TRUSTED_ORIGINS = env.list(
     "CSRF_TRUSTED_ORIGINS",
-    default=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    default=["http://localhost:5173", "http://127.0.0.1:5173"],
 )
 
 CORS_ALLOW_HEADERS = list(default_headers) + ["cache-control"]
-CORS_ALLOW_CREDENTIALS = False  # JWT در Header است، کوکی نداریم
+CORS_ALLOW_CREDENTIALS = False  # JWT توی Header هست، کوکی نداریم
 
-# -------- Cache (Redis) --------
+# ====================== Cache (Redis) ======================
 REDIS_HOST = env("REDIS_HOST", default="redis")
 REDIS_PORT = env("REDIS_PORT", default="6379")
 
@@ -158,21 +155,21 @@ CACHES = {
     }
 }
 
-# -------- Celery (Broker/Result روی Redis) --------
+# ====================== Celery ======================
 CELERY_BROKER_URL = f"redis://{REDIS_HOST}:{REDIS_PORT}/0"
 CELERY_RESULT_BACKEND = f"redis://{REDIS_HOST}:{REDIS_PORT}/0"
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
+CELERY_TASK_IGNORE_RESULT = False
 
-# Beat: ذخیره در Postgres (از طریق django_celery_beat)
+# Beat scheduler ذخیره در Postgres
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 
-# برنامه‌های زمان‌بندی (می‌توانی بعداً به PeriodicTask در DB منتقل کنی)
 CELERY_BEAT_SCHEDULE = {
     "expire-mirror-pendings-nightly": {
         "task": "webscrape.tasks.mirror_tasks.expire_old_pendings_task",
-        "schedule": crontab(hour=3, minute=0),  # هر روز 03:00 به وقت تهران
+        "schedule": crontab(hour=3, minute=0),
     },
     "expire-candidates-daily": {
         "task": "price_review.expire_candidates_daily",
@@ -180,19 +177,22 @@ CELERY_BEAT_SCHEDULE = {
     },
     "cleanup-rejected-candidates": {
         "task": "price_review.cleanup_rejected_candidates",
-        "schedule": 60 * 60 * 24,  # روزی یکبار
+        "schedule": 60 * 60 * 24,
+    },
+    "purge-price-review-logs-daily": {
+        "task": "webscrape.tasks.cleanup_tasks.purge_price_review_logs",
+        "schedule": 24 * 60 * 60,
     },
 }
 
+# ====================== Channels (WebSocket / PubSub) ======================
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {"hosts": [("redis", 6379)]},
+    },
+}
 
-CELERY_BEAT_SCHEDULE.update(
-    {
-        "purge-price-review-logs-daily": {
-            "task": "webscrape.tasks.cleanup_tasks.purge_price_review_logs",
-            "schedule": 24 * 60 * 60,  # روزی یکبار
-        },
-    }
-)
-
-FTS_CONFIG = "persian"  # همون کانفیگ که ساختی (unaccent + simple)
+# ====================== FTS (Search) ======================
+FTS_CONFIG = "persian"  # PostgreSQL full-text search config
 FTS_MAX_LIMIT = 200

@@ -11,7 +11,7 @@ from django.conf import settings
 from django.contrib.postgres.search import SearchVector
 
 from webscrape.models import CompanyPrice, Product
-from webscrape.services.update_product_service import update_and_sync_product
+from webscrape.services.product_price_service import update_and_sync_product_by_id as update_and_sync_product
 
 logger = logging.getLogger(__name__)
 

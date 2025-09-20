@@ -1,50 +1,66 @@
 # webscrape/controllers/torob_controller.py
-from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
+# -*- coding: utf-8 -*-
+from __future__ import annotations
 import json
+import logging
+
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from asgiref.sync import sync_to_async
+
 from webscrape.models import Product
-from webscrape.services.offer_ingest_service import ingest_offer
-from webscrape.services.torob_service import scrape_torob
-from webscrape.utils import parse_price
+from webscrape.adapters.torob_adapter import scrape_with_playwright
+from webscrape.services.ingestion_service import ingest_from_torob
+
+logger = logging.getLogger(__name__)
+
 
 @csrf_exempt
-def torob_scrape_view(request):
+async def torob_scrape_view(request):
+    """
+    API → Scrape Torob در لحظه و بازگرداندن نتیجه در همان پاسخ (real-time).
+    """
     if request.method != "POST":
-        return JsonResponse({"error": "Method not allowed, only POST"}, status=405)
+        return JsonResponse({"ok": False, "error": "Method not allowed"}, status=405)
 
     try:
         data = json.loads(request.body)
         url = data.get("url")
         product_id = data.get("product_id")
     except Exception:
-        return JsonResponse({"error": "Invalid JSON"}, status=400)
+        return JsonResponse({"ok": False, "error": "Invalid JSON"}, status=400)
 
     if not url or not isinstance(url, str):
-        return JsonResponse({"error": "Missing or invalid URL parameter"}, status=400)
+        return JsonResponse({"ok": False, "error": "Invalid URL"}, status=400)
 
     if not product_id or not isinstance(product_id, int):
-        return JsonResponse({"error": "Missing or invalid product_id"}, status=400)
+        return JsonResponse({"ok": False, "error": "Invalid product_id"}, status=400)
 
     try:
-        product = Product.objects.get(id=product_id)
+        product = await sync_to_async(Product.objects.get)(id=product_id)
     except Product.DoesNotExist:
-        return JsonResponse({"error": "Product not found"}, status=404)
+        return JsonResponse({"ok": False, "error": "Product not found"}, status=404)
 
-    # اجرا
-    result = scrape_torob(url)
+    try:
+        # 🚀 اجرای مستقیم Playwright
+        result = await scrape_with_playwright(product, url)
 
-    if "offers" in result and isinstance(result["offers"], list):
-        for offer_data in result["offers"]:
-            price = parse_price(offer_data.get("price", "0"))
-            ingest_offer(
-                product=product,
-                source="torob",
-                source_ref=url,
-                base_price=price,
-                metadata={
-                    "shop_name": offer_data.get("shop_name", "Unknown"),
-                    "product_name": offer_data.get("product_name", "Unnamed"),
-                },
-            )
+        offers = result.get("offers", [])
+        candidate_ids = result.get("candidate_ids", [])
 
-    return JsonResponse(result)
+        if offers:
+            await sync_to_async(ingest_from_torob)(product.id, offers)
+
+        return JsonResponse(
+            {
+                "ok": True,
+                "product_id": product.id,
+                "offers": offers,
+                "candidates": candidate_ids,
+            },
+            status=200,
+        )
+
+    except Exception as e:
+        logger.exception("[TorobController] Exception during scraping")
+        return JsonResponse({"ok": False, "error": str(e)}, status=500)

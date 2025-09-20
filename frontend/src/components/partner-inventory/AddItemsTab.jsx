@@ -1,4 +1,5 @@
 // -*- coding: utf-8 -*-
+// src/components/partner-inventory/AddItemsTab.jsx
 import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import axios from "../../utils/axiosInstance";
@@ -23,7 +24,9 @@ export default function AddItemsTab({ listId, listRefIds }) {
   const ok = okFn(toast);
   const err = errFn(toast);
 
-  const [optimisticallyAdded, setOptimisticallyAdded] = useState(() => new Set());
+  const [optimisticallyAdded, setOptimisticallyAdded] = useState(
+    () => new Set()
+  );
   useEffect(() => {
     setOptimisticallyAdded(new Set());
   }, [listId]);
@@ -69,10 +72,13 @@ export default function AddItemsTab({ listId, listRefIds }) {
 
   const addOne = useMutation({
     mutationFn: async (reference_id) =>
+      
       axios.post("/partner-items/", {
         reference_id,
         list_id: listId,
-        is_available: true,
+        regular_price: 0, // الزامی → مقدار پیش‌فرض
+        discount_percent: 0, // الزامی → مقدار پیش‌فرض
+        is_available: true, // الزامی → مقدار پیش‌فرض
       }),
     onMutate: async (reference_id) => {
       await queryClient.cancelQueries({ queryKey: ["manage-items"] });
@@ -94,7 +100,7 @@ export default function AddItemsTab({ listId, listRefIds }) {
       err(e);
     },
     onSuccess: () => {
-      ok("اضافه شد");
+      ok("آیتم به لیست اضافه شد");
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["manage-items"] });
@@ -126,9 +132,13 @@ export default function AddItemsTab({ listId, listRefIds }) {
       {/* موبایل */}
       <div className="md:hidden space-y-4">
         {isLoading ? (
-          <div className="text-center py-10 text-gray-500">در حال بارگذاری...</div>
+          <div className="text-center py-10 text-gray-500">
+            در حال بارگذاری...
+          </div>
         ) : isError ? (
-          <div className="text-center py-10 text-red-500">خطا در دریافت داده</div>
+          <div className="text-center py-10 text-red-500">
+            خطا در دریافت داده
+          </div>
         ) : rows.length === 0 ? (
           <div className="text-center py-10 text-gray-500">موردی یافت نشد</div>
         ) : (
@@ -137,7 +147,9 @@ export default function AddItemsTab({ listId, listRefIds }) {
             return (
               <div
                 key={r.id}
-                className={`card bg-base-100 shadow-md p-4 ${exists ? "opacity-60" : ""}`}
+                className={`card bg-base-100 shadow-md p-4 ${
+                  exists ? "opacity-60" : ""
+                }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="font-medium">{r.name || "-"}</span>

@@ -3,11 +3,10 @@ from rest_framework.response import Response
 from rest_framework import status
 from django.utils import timezone
 from datetime import timedelta
+from django.db.models import Min, Max
+
 from ..services.get_product_by_id_service import get_product_by_id_service
-from ..serializers.product_serializers import (
-    ProductSerializer,
-    ProductPriceHistorySerializer,
-)
+from ..serializers.product_serializers import ProductDetailSerializer
 
 
 @api_view(["GET"])
@@ -16,33 +15,16 @@ def get_product_detail_controller(request, pk):
     if product is None:
         return Response({"detail": "محصول پیدا نشد"}, status=status.HTTP_404_NOT_FOUND)
 
-    # Serialize product info without price_history for now
-    serializer = ProductSerializer(product)
+    # Serialize with full details (includes price_history + candidates)
+    serializer = ProductDetailSerializer(product, context={"request": request})
     product_data = serializer.data
 
-    # Get price history of last 30 days
-    now = timezone.now()
-    month_ago = now - timedelta(days=30)
-    recent_prices_qs = product.price_history.filter(
-        recorded_at__gte=month_ago
-    ).order_by("recorded_at")
-
-    # Serialize price history
-    recent_prices_serialized = ProductPriceHistorySerializer(
-        recent_prices_qs, many=True
-    ).data
-    product_data["price_history"] = recent_prices_serialized
-
-    # Extract prices as numbers
-    price_values = [
-        entry["price"]
-        for entry in recent_prices_serialized
-        if entry["price"] is not None
-    ]
-
-    product_data["price_stats"] = {
-        "min_price": min(price_values) if price_values else None,
-        "max_price": max(price_values) if price_values else None,
-    }
+    # محاسبه‌ی آمار قیمت ۳۰ روز اخیر با ORM
+    month_ago = timezone.now() - timedelta(days=30)
+    stats = product.price_history.filter(recorded_at__gte=month_ago).aggregate(
+        min_price=Min("price"),
+        max_price=Max("price"),
+    )
+    product_data["price_stats"] = stats
 
     return Response(product_data, status=status.HTTP_200_OK)

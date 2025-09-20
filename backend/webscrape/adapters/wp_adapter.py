@@ -5,9 +5,9 @@ Adapter نازک برای ارتباط با ووکامرس
 from __future__ import annotations
 from typing import Optional
 from decimal import Decimal
-
+import requests
 from webscrape.models import ReferenceProduct, Product
-from webscrape.utils.woocommerce import update_woo_product  # یوتیلیتی موجود شما
+from webscrape.utils.woo_client import update_woo_product  # یوتیلیتی موجود شما
 
 
 def _as_str_or_empty(v) -> str:

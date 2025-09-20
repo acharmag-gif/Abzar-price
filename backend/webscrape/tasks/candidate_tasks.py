@@ -1,28 +1,22 @@
 # webscrape/tasks/candidate_tasks.py
+# -*- coding: utf-8 -*-
+from __future__ import annotations
+import logging
 from celery import shared_task
-from django.utils import timezone
-from webscrape.models import Product
-from webscrape.services.offer_ingest_service import ingest_offer
-from webscrape.services.woo_scraping_service import ScrapeService
-from webscrape.utils import parse_price
+from webscrape.services.candidate_service import expire_candidates
 
-@shared_task
-def scrape_and_ingest_offer(product_id: int, url: str, source: str = "selector"):
-    """اسکرپ محصول و ذخیره به عنوان کاندید"""
+logger = logging.getLogger(__name__)
+
+
+@shared_task(name="expire_old_candidates")
+def expire_old_candidates_task():
+    """
+    اجرای روزانه برای رد سیستمی کاندیدهای منقضی شده
+    """
     try:
-        product = Product.objects.get(id=product_id)
-    except Product.DoesNotExist:
-        return {"error": f"Product {product_id} not found"}
-
-    scraped = ScrapeService.scrape_product_info(url)
-    final_price = parse_price(scraped.get("sale_price")) or parse_price(scraped.get("regular_price"))
-
-    candidate = ingest_offer(
-        product=product,
-        source=source,
-        source_ref=url,
-        base_price=final_price,
-        metadata=scraped,
-    )
-
-    return {"candidate_id": candidate.id, "final_price": str(candidate.final_price)}
+        count = expire_candidates()
+        logger.info(f"[ExpireCandidates] {count} candidates expired")
+        return {"ok": True, "expired_count": count}
+    except Exception as e:
+        logger.error(f"[ExpireCandidates] Error: {e}", exc_info=True)
+        return {"ok": False, "error": str(e)}

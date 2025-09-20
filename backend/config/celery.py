@@ -13,11 +13,19 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 
 
 app.conf.beat_schedule = {
-    'reject-expired-candidates-daily': {
-        'task': 'webscrape.tasks.price_review_tasks.reject_expired_candidates',
-        'schedule': crontab(hour=0, minute=0),  # روزانه نیمه‌شب
+    "reject-expired-candidates-daily": {
+        "task": "webscrape.tasks.price_review_tasks.reject_expired_candidates",
+        "schedule": crontab(hour=0, minute=0),  # روزانه نیمه‌شب
     },
 }
+
+app.conf.beat_schedule = {
+    "expire-candidates-every-night": {
+        "task": "expire_old_candidates",
+        "schedule": crontab(hour=2, minute=0),  # هر شب ساعت ۲
+    },
+}
+
 
 # اتودیسکاور همه‌ی tasks.py ها در اپ‌ها
 app.autodiscover_tasks()

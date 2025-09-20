@@ -1,11 +1,12 @@
+# webscrape/serializers/price_review_serializers.py
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 from rest_framework import serializers
-from webscrape.models import Product
+from webscrape.models import Product, PriceReviewCandidate
 from webscrape.services.rule_profiles import PROFILES
-from webscrape.models import PriceReviewCandidate
 
 
+# ---------------- Product ----------------
 class ProductLiteSerializer(serializers.ModelSerializer):
     brand_name = serializers.SerializerMethodField()
     company_regular = serializers.SerializerMethodField()
@@ -13,8 +14,17 @@ class ProductLiteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = [
-            "id", "name", "sku", "brand_name", "price", "regular_price", "sale_price",
-            "discount_percent", "image_url", "status", "company_regular"
+            "id",
+            "name",
+            "sku",
+            "brand_name",
+            "price",
+            "regular_price",
+            "sale_price",
+            "discount_percent",
+            "image_url",
+            "status",
+            "company_regular",
         ]
 
     def get_brand_name(self, obj):
@@ -31,21 +41,17 @@ class ProductLiteSerializer(serializers.ModelSerializer):
             return None
 
 
-class CandidateSerializer(serializers.Serializer):
-    source = serializers.CharField()
-    source_label = serializers.CharField(required=False, default="پیشنهاد عمومی")  # فیکس: اختیاری با default
-    source_ref = serializers.CharField(allow_null=True, required=False)
-    base_price = serializers.IntegerField()
-    final_price = serializers.IntegerField()
-    confidence = serializers.IntegerField(required=False, allow_null=True)
-    is_outlier = serializers.BooleanField(required=False)
-    extra = serializers.JSONField(required=False)
-    decided_by = serializers.StringRelatedField(read_only=True)
+# ---------------- Candidate ----------------
+class CandidateSerializer(serializers.ModelSerializer):
+    source_label = serializers.SerializerMethodField()
+    extra = serializers.SerializerMethodField()
+
     class Meta:
         model = PriceReviewCandidate
         fields = [
             "id",
             "source",
+            "source_label",
             "source_ref",
             "base_price",
             "final_price",
@@ -56,23 +62,30 @@ class CandidateSerializer(serializers.Serializer):
             "is_invalid",
             "metadata",
             "decided_by",
+            "extra",
         ]
-    # بهبود: override برای derive source_label از source اگر موجود نباشه
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        if not data.get('source_label'):  # اگر source_label خالی باشه، derive کن
-            source = data.get('source', '').lower()
-            if source == 'coworker':
-                data['source_label'] = 'پیشنهاد همکار'
-            elif source == 'torob':
-                data['source_label'] = 'پیشنهاد ترب'
-            elif source == 'selector':
-                data['source_label'] = 'پیشنهاد سلکتور'
-            else:
-                data['source_label'] = 'پیشنهاد عمومی'
-        return data
+
+    def get_source_label(self, obj):
+        src = (obj.source or "").lower()
+        if src == "coworker":
+            return "پیشنهاد همکار"
+        elif src == "torob":
+            return "پیشنهاد ترب"
+        elif src == "selector":
+            return "پیشنهاد سلکتور"
+        return "پیشنهاد عمومی"
+
+    def get_extra(self, obj):
+        md = obj.metadata or {}
+        return {
+            "shop": md.get("shop") or md.get("shop_name"),
+            "partner_name": md.get("partner_name"),
+            "provider": md.get("provider"),
+            "url": md.get("url") or obj.source_ref,
+        }
 
 
+# ---------------- Product with candidates ----------------
 class ProductWithCandidatesSerializer(serializers.Serializer):
     product = ProductLiteSerializer()
     candidates = CandidateSerializer(many=True)

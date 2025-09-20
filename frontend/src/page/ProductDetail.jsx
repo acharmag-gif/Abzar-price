@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import axios from "../utils/axiosInstance";
 import moment from "jalali-moment";
@@ -13,17 +13,12 @@ function ProductDetail() {
   const { id } = useParams();
   const [torobUrl, setTorobUrl] = useState("");
   const [loadingSubmit, setLoadingSubmit] = useState(false);
+  const [offers, setOffers] = useState([]); // 🎯 اینجا استیت برای پیشنهادها
 
-  // react-query برای دریافت محصول و سایت‌های مرتبط
+  // دریافت محصول اولیه
   const fetchProduct = async () => {
     const res = await axios.get(`/products/${id}/`);
     return res.data;
-  };
-
-  const fetchRelatedSites = async (sku) => {
-    if (!sku) return [];
-    const res = await axios.get(`/reference-products/${sku}/`);
-    return res.data.related_products || [];
   };
 
   const {
@@ -31,7 +26,6 @@ function ProductDetail() {
     isLoading,
     isError,
     error,
-    refetch,
   } = useQuery({
     queryKey: ["product", id],
     queryFn: fetchProduct,
@@ -39,53 +33,56 @@ function ProductDetail() {
     retry: 1,
   });
 
-  const {
-    data: relatedSites = [],
-    isLoading: loadingSites,
-    refetch: refetchSites,
-  } = useQuery({
-    queryKey: ["relatedSites", product?.sku],
-    queryFn: () => fetchRelatedSites(product?.sku),
-    enabled: !!product?.sku,
-    retry: 1,
-  });
+  // پر کردن پیشنهادها وقتی محصول لود شد
+  useEffect(() => {
+    if (product?.candidates) {
+      const mapped = product.candidates
+        .filter((cand) => (cand.final_price || cand.price) > 0)
+        .map((cand) => ({
+          id: cand.id,
+          price: cand.final_price || cand.price,
+          created_at: cand.created_at,
+          source: cand.source,
+          shop_name: cand.shop || cand.shop_name,
+          product_name: product.name,
+          url: cand.url,
+        }));
+      setOffers(mapped);
+    }
+  }, [product]);
 
-  // محاسبه آفرها و آخرین آفر
-  const offers = (product?.offers || []).map((offer) => ({
-    price: offer.price,
-    date: offer.created_at,
-  }));
-
-  const latestOffer = offers.length > 0 ? offers[offers.length - 1] : null;
-
-  const formattedDate = latestOffer
-    ? moment(latestOffer.date).locale("fa").format("YYYY/MM/DD HH:mm")
-    : "نامشخص";
-
-  // ارسال لینک به سرور
-  const handleSubmitScrape = async () => {
+  // وب‌سوکت برای اسکرپ
+  const handleSubmitScrape = () => {
     if (!torobUrl || !id) return;
     setLoadingSubmit(true);
-    const isTorobLink = torobUrl.includes("https://torob.com/");
-    const apiEndpoint = isTorobLink ? "/scrapetorob/" : "/scrape/";
 
-    try {
-      await axios.post(apiEndpoint, {
-        product_id: Number(id),
-        url: torobUrl,
-      });
+    const socket = new WebSocket(`ws://localhost:8000/ws/scrapetorob/`);
 
-      alert("درخواست ثبت شد!");
+    socket.onopen = () => {
+      socket.send(
+        JSON.stringify({
+          product_id: Number(id),
+          url: torobUrl,
+        })
+      );
       setTorobUrl("");
-      // دریافت مجدد اطلاعات محصول و سایت‌ها
-      await refetch();
-      await refetchSites();
-    } catch (error) {
-      alert("خطا در ثبت لینک");
-      console.error(error);
-    } finally {
+    };
+
+    socket.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      console.log("WS data:", data);
+
+      if (data.ok && data.offers) {
+        setOffers((prev) => [...prev, ...data.offers]); // 🎯 مستقیم به استیت اضافه می‌کنیم
+      }
       setLoadingSubmit(false);
-    }
+      socket.close();
+    };
+
+    socket.onerror = () => {
+      alert("خطا در اتصال وب‌سوکت");
+      setLoadingSubmit(false);
+    };
   };
 
   if (isLoading)
@@ -106,6 +103,7 @@ function ProductDetail() {
 
   return (
     <div className="w-full font-sans">
+      {/* بخش محصول */}
       <div className="flex flex-col lg:flex-row gap-6 justify-center pt-10 px-4">
         <div className="w-full lg:w-4/7 rounded-3xl shadow bg-white p-6 flex flex-col lg:flex-row gap-6">
           <div className="w-full lg:w-2/5 flex justify-center items-center">
@@ -165,82 +163,42 @@ function ProductDetail() {
               </span>
             </InfoRow>
 
-            <InfoRow icon={<ListOrdered />} label="تعداد لیست قیمت:">
+            <InfoRow icon={<ListOrdered />} label="تعداد پیشنهاد:">
               <span className="font-medium">{offers.length} مورد</span>
             </InfoRow>
           </div>
         </div>
 
+        {/* نمودار */}
         <div className="w-full lg:w-2/5 rounded-3xl shadow-sm bg-white hidden lg:block">
           <PriceTrendChart offers={offers} />
         </div>
       </div>
 
-      <div>
-        <div className="flex gap-6">
-          <div className="w-full lg:w-4/7 gap-4 mt-6 p-4 bg-white rounded-3xl">
-            <div className="hidden lg:block w-full h-52 rounded-3xl shadow-sm bg-white p-6 top-24">
-              <h3 className="text-lg font-semibold mb-4 text-gray-800">استخراج</h3>
-              <input
-                type="text"
-                placeholder="لینک محصول را وارد کنید"
-                value={torobUrl}
-                onChange={(e) => setTorobUrl(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <button
-                onClick={handleSubmitScrape}
-                disabled={loadingSubmit || !torobUrl}
-                className={`w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-4 rounded ${
-                  loadingSubmit ? "opacity-50 cursor-not-allowed" : ""
-                }`}
-              >
-                {loadingSubmit ? "در حال ارسال..." : "ارسال به اسکرپر ترب"}
-              </button>
-            </div>
-            <div className="offers-list w-full gap-4 mt-6 p-4 bg-white rounded-3xl overflow-auto">
-              <OfferAccordion offers={product.offers || []} />
-            </div>
-          </div>
-          <div className="w-full lg:w-2/5 mt-10 p-6 rounded-3xl shadow-sm bg-white hidden lg:block">
-            <h3 className="text-xl font-bold text-gray-800 mb-5 border-b pb-2">
-              سایت‌های دارای این محصول
-            </h3>
+      {/* بخش ثبت لینک */}
+      <div className="w-full gap-4 mt-6 p-4 bg-white rounded-3xl">
+        <h3 className="text-lg font-semibold mb-4 text-gray-800">ثبت لینک</h3>
+        <input
+          type="text"
+          placeholder="لینک محصول را وارد کنید"
+          value={torobUrl}
+          onChange={(e) => setTorobUrl(e.target.value)}
+          className="w-full border border-gray-300 rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        <button
+          onClick={handleSubmitScrape}
+          disabled={loadingSubmit || !torobUrl}
+          className={`w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-4 rounded ${
+            loadingSubmit ? "opacity-50 cursor-not-allowed" : ""
+          }`}
+        >
+          {loadingSubmit ? "در حال دریافت..." : "ارسال و دریافت لحظه‌ای"}
+        </button>
+      </div>
 
-            {loadingSites ? (
-              <p className="text-gray-500 text-sm">در حال دریافت اطلاعات...</p>
-            ) : relatedSites.length === 0 ? (
-              <p className="text-gray-400 text-sm italic">
-                سایتی برای این محصول یافت نشد.
-              </p>
-            ) : (
-              <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2">
-                {relatedSites.map((item) => (
-                  <a
-                    key={item.id}
-                    href={item.permalink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between border border-gray-100 hover:border-blue-400 transition rounded-xl p-3 shadow-sm"
-                  >
-                    <div className="flex flex-col">
-                      <span className="text-sm font-medium text-gray-800">
-                        {item.site_name || "بدون نام سایت"}
-                      </span>
-                      <span className="text-xs text-gray-500 mt-1">
-                        {item.stock_status === "instock" ? "موجود" : "ناموجود"}
-                      </span>
-                    </div>
-
-                    <div className="text-sm font-semibold text-green-600 whitespace-nowrap">
-                      {formatPrice(item.price || item.sale_price || 0)} تومان
-                    </div>
-                  </a>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+      {/* لیست پیشنهادها */}
+      <div className="offers-list w-full gap-4 mt-6 p-4 bg-white rounded-3xl overflow-auto">
+        <OfferAccordion offers={offers} />
       </div>
     </div>
   );

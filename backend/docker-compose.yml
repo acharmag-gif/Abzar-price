@@ -17,7 +17,7 @@ services:
 
   web:
     build: .
-    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    command: sh -c "python manage.py migrate && daphne -b 0.0.0.0 -p 8000 config.asgi:application"
     volumes:
       - .:/app
     ports:
@@ -30,7 +30,6 @@ services:
 
   celery_worker:
     build: .
-    # صف mirror و celery را گوش بده؛ می‌تونی ساده‌اش کنی به همون celery
     command: sh -c "python manage.py migrate && celery -A config worker -l info -Q mirror,celery"
     # user: "1000:1000"   # موقتاً حذف شود
     volumes:

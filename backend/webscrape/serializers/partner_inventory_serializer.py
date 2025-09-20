@@ -6,7 +6,9 @@ from webscrape.models import (
     PartnerInventoryList,
     PartnerInventoryItem,
     ReferenceProduct,
+    CompanyPrice,
 )
+
 
 # ---- Mini Serializers ----
 class ReferenceMinimalSerializer(serializers.ModelSerializer):
@@ -28,7 +30,6 @@ class PartnerInventoryItemSerializer(serializers.ModelSerializer):
         required=False,
     )
 
-    # این دو تا صرفاً خواندنی‌اند؛ اگر متدی روی مدل نباشه، صفر/False برمی‌گرده
     company_regular = serializers.SerializerMethodField(read_only=True)
     has_company_price = serializers.SerializerMethodField(read_only=True)
 
@@ -37,27 +38,40 @@ class PartnerInventoryItemSerializer(serializers.ModelSerializer):
         read_only_fields = ["price", "is_active", "created_at", "updated_at"]
         fields = [
             "id",
-            "reference", "reference_id", "list_id",
-            "regular_price", "discount_percent", "sale_price", "price",
-            "is_available", "is_active",
-            "company_regular", "has_company_price",
-            "created_at", "updated_at",
+            "reference",
+            "reference_id",
+            "list_id",
+            "regular_price",
+            "discount_percent",
+            "sale_price",
+            "price",
+            "is_available",
+            "is_active",
+            "company_regular",
+            "has_company_price",
+            "created_at",
+            "updated_at",
         ]
 
     def get_company_regular(self, obj):
-        v = getattr(obj, "company_regular", None)
-        if v is None and hasattr(obj, "get_company_regular"):
-            try:
-                v = obj.get_company_regular()
-            except Exception:
-                v = None
-        return int(v) if v is not None else 0
+        """
+        برمی‌گردونه اولین قیمت شرکتی موجود برای reference مربوطه
+        """
+        cp = (
+            CompanyPrice.objects.filter(
+                product__reference=obj.reference,
+                is_available=True,
+            )
+            .order_by("price")
+            .first()
+        )
+        return int(cp.price) if cp else 0
 
     def get_has_company_price(self, obj):
-        cr = self.get_company_regular(obj)
-        return bool(cr and cr > 0)
+        return self.get_company_regular(obj) > 0
 
 
+# ---- List Serializer ----
 class PartnerInventoryListSerializer(serializers.ModelSerializer):
     items = PartnerInventoryItemSerializer(many=True, read_only=True)
 
