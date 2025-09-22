@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 import requests
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Optional, Dict, Any
 
 from django.db import transaction
@@ -86,10 +86,22 @@ def sync_product_to_woo(product_id: int, price: Optional[int] = None) -> Dict[st
 # ======================================================================
 # Price Parsing
 # ======================================================================
+
 def parse_price(price_str: Optional[str]) -> Decimal:
+    """
+    امن‌تر: مقدار ورودی رو تمیز می‌کنه و در صورت نامعتبر بودن → 0
+    """
     if price_str is None:
         return Decimal("0")
-    return Decimal(str(price_str).replace(",", "").replace("٫", "").replace(" ", ""))
+
+    cleaned = str(price_str).strip()
+    if not cleaned or cleaned.lower() in {"none", "null", "-", "nan"}:
+        return Decimal("0")
+
+    try:
+        return Decimal(cleaned.replace(",", "").replace("٫", "").replace(" ", ""))
+    except (InvalidOperation, ValueError, TypeError):
+        return Decimal("0")
 
 
 # ======================================================================

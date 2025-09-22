@@ -1,5 +1,4 @@
 // src/pages/SitesSettings.jsx
-
 import React, { useEffect, useState, useCallback } from "react";
 import axios from "../utils/axiosInstance";
 import GenericTable from "../components/GenericTable";
@@ -13,7 +12,6 @@ export default function SitesSettings() {
   const [showModal, setShowModal] = useState(false);
   const [formState, setFormState] = useState(null);
   const [loadingSiteId, setLoadingSiteId] = useState(null);
-  const [alertMessage, setAlertMessage] = useState(null);
 
   const initialFormState = {
     id: null,
@@ -25,20 +23,21 @@ export default function SitesSettings() {
     is_reference: false,
   };
 
+  /* -------------------- Fetch Sites -------------------- */
   const fetchSites = useCallback(async () => {
     setLoading(true);
-    setAlertMessage(null);
     try {
       const res = await axios.get("/sites/");
       setSites(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error("خطا در دریافت سایت‌ها", error);
-      setAlertMessage({ type: "error", text: "خطا در دریافت لیست سایت‌ها" });
+      toast.error("خطا در دریافت لیست سایت‌ها");
     } finally {
       setLoading(false);
     }
   }, []);
 
+  /* -------------------- Create / Update Site -------------------- */
   const handleSubmit = async (form) => {
     try {
       if (form.id) {
@@ -47,20 +46,18 @@ export default function SitesSettings() {
         await axios.post("/sites/", form);
       }
       setShowModal(false);
-      setAlertMessage({
-        type: "success",
-        text: "اطلاعات سایت با موفقیت ذخیره شد.",
-      });
+      toast.success("اطلاعات سایت با موفقیت ذخیره شد.");
       fetchSites();
     } catch (error) {
       console.error("خطا در ذخیره سایت", error);
       const errorMessage =
         error.response?.data?.message ||
         "خطا در ذخیره اطلاعات سایت. لطفاً مقادیر را بررسی کنید.";
-      setAlertMessage({ type: "error", text: errorMessage });
+      toast.error(errorMessage);
     }
   };
 
+  /* -------------------- Edit / Create Modal -------------------- */
   const handleEdit = useCallback((site) => {
     setFormState({ ...site });
     setShowModal(true);
@@ -71,44 +68,55 @@ export default function SitesSettings() {
     setShowModal(true);
   }, []);
 
+  /* -------------------- Sync WooCommerce Products (Celery) -------------------- */
   const handleFetchProducts = useCallback(async (siteId) => {
     setLoadingSiteId(siteId);
-    setAlertMessage(null);
+
     try {
-      const res = await axios.get(
-        `/get-woocommerce-products/?site_id=${siteId}`
-      );
-      setAlertMessage({
-        type: "success",
-        text: "محصولات با موفقیت دریافت و همگام‌سازی شدند!",
+      // استارت job
+      const startRes = await axios.post("/woo-sync/start/", {
+        site_id: siteId,
       });
-      console.log("محصولات دریافت شده:", res.data);
+      const taskId = startRes.data.task_id;
+
+      let isDone = false;
+      while (!isDone) {
+        const statusRes = await axios.get(`/woo-sync/status/${taskId}/`);
+        const data = statusRes.data;
+
+        if (data.state === "PENDING" || data.state === "PROGRESS") {
+          toast.loading(
+            `در حال همگام‌سازی... (صفحه ${data.page || 0}, ذخیره ${
+              data.saved || 0
+            })`,
+            { id: taskId }
+          );
+          await new Promise((r) => setTimeout(r, 3000));
+        } else if (data.state === "SUCCESS") {
+          toast.success(
+            `همگام‌سازی کامل شد. ${data.total_saved} محصول ذخیره شد.`,
+            { id: taskId }
+          );
+          isDone = true;
+        } else if (data.state === "FAILURE") {
+          toast.error(`خطا در همگام‌سازی: ${data.error}`, { id: taskId });
+          isDone = true;
+        }
+      }
     } catch (err) {
-      console.error("خطا در دریافت محصولات", err);
-      const errorMessage =
-        err.response?.data?.message ||
-        "خطا در دریافت محصولات. لطفاً از صحت کلیدهای API اطمینان حاصل کنید.";
-      setAlertMessage({ type: "error", text: errorMessage });
+      console.error("خطا در شروع sync", err);
+      toast.error("خطا در شروع همگام‌سازی");
     } finally {
       setLoadingSiteId(null);
     }
   }, []);
 
+  /* -------------------- Effects -------------------- */
   useEffect(() => {
     fetchSites();
   }, [fetchSites]);
 
-  // نمایش پیام‌ها به صورت Toast در پایین سمت راست
-  useEffect(() => {
-    if (!alertMessage) return;
-
-    if (alertMessage.type === "success") {
-      toast.success(alertMessage.text);
-    } else if (alertMessage.type === "error") {
-      toast.error(alertMessage.text);
-    }
-  }, [alertMessage]);
-
+  /* -------------------- Table Columns -------------------- */
   const columns = [
     { header: "نام سایت", accessor: "name" },
     {

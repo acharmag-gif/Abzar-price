@@ -64,6 +64,9 @@ from webscrape.controllers.price_review_controller import (
     PriceReviewCoworkersAPIView,
 )
 
+# --- WooCommerce Background Sync ---
+from webscrape.controllers.woo_controller import WooSyncStartAPIView, WooSyncStatusAPIView
+
 # --- Routers ---
 router = DefaultRouter()
 router.register(r"partner-lists", PartnerInventoryListViewSet, basename="partner-list")
@@ -91,11 +94,16 @@ urlpatterns = [
     path("products-reference/", ReferenceProductsView.as_view(), name="products_reference"),
 
     # --- Scraping (Woo / Torob / Selector) ---
-    path("get-woocommerce-products/", woo_controller.WooCommerceSyncAPIView.as_view(), name="sync_wc_products"),
     path("scrapetorob/", torob_controller.torob_scrape_view, name="torob_scrape"),
     path("scrape/", ProductScrapeAPIView.as_view(), name="product_scrape"),
     path("selector/configs/", SelectorConfigListCreateAPIView.as_view(), name="selector_list_create"),
     path("selector/configs/<int:pk>/", SelectorConfigRetrieveUpdateDestroyAPIView.as_view(), name="selector_rud"),
+
+    # --- Woo Background Sync (Celery) ---
+    # --- Woo Sync ---
+    path("woo-sync/start/", WooSyncStartAPIView.as_view(), name="woo-sync-start"),
+    path("woo-sync/status/<str:task_id>/", WooSyncStatusAPIView.as_view(), name="woo-sync-status"),
+
 
     # --- Company prices ---
     path("company-price/", add_company_price_view, name="company_price_add"),

@@ -5,3 +5,4 @@ from .bulk_tasks import *                # bulk
 from .search_tasks import *              # جدید
 from .company_price_tasks import *       # جدید
 from .candidate_tasks import *           # candidate
+from .woo_sync import *
