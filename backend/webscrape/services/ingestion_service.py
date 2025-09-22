@@ -23,6 +23,7 @@ def ingest_offer(
     final_price: Optional[int] = None,
     metadata: Optional[Dict[str, Any]] = None,
     actor_user_id: Optional[int] = None,
+    auto_enter_pending: bool = True,
 ) -> Optional[int]:
     """
     Wrapper اصلی برای ورودی پیشنهادها.
@@ -36,22 +37,23 @@ def ingest_offer(
     if not product_id or not source:
         logger.warning("[ingest_offer] ❌ missing product_id/source → skip")
         return None
+
     if not base_price or int(base_price) <= 0:
         logger.warning("[ingest_offer] ❌ invalid base_price=%s → skip", base_price)
         return None
+
     if not final_price or int(final_price) <= 0:
-        logger.warning("[ingest_offer] ❌ invalid final_price=%s → skip", final_price)
-        return None
+        final_price = base_price
 
     cand_id = _ingest(
         product_id=product_id,
         source=source.lower(),
         source_ref=source_ref,
         base_price=int(base_price),
-        final_price=int(final_price or base_price),
+        final_price=int(final_price),
         metadata=metadata or {},
-        auto_enter_pending=True,
         actor_user_id=actor_user_id,
+        auto_enter_pending=auto_enter_pending,
     )
     logger.info("[ingest_offer] ✅ created candidate_id=%s", cand_id)
     return cand_id
@@ -96,13 +98,14 @@ def ingest_from_torob(
         raw_price = (
             offer.get("price")
             or offer.get("min_price")
+            or offer.get("max_price")
             or offer.get("final_price")
             or offer.get("price_text")
         )
-        price = int(parse_price(raw_price) or 0)
-        logger.debug("[ingest_from_torob] offer=%s | raw_price=%s | parsed_price=%s",
-                     offer, raw_price, price)
 
+        logger.debug("[ingest_from_torob] raw offer=%s | raw_price=%s", offer, raw_price)
+
+        price = int(parse_price(raw_price) or 0)
         if price <= 0:
             logger.warning("[ingest_from_torob] ❌ skipped (price=%s)", raw_price)
             continue

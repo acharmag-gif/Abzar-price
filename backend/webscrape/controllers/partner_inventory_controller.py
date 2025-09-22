@@ -516,9 +516,24 @@ class PartnerInventoryItemViewSet(viewsets.ModelViewSet):
         """
         base_price = int(item.regular_price or 0)
         final_price = int(item.price or 0)
+        
+        reference = item.reference
+        if not reference:
+            return
+
+        product = reference.main_product
+        if not product:
+            product = (
+                reference.related_products.order_by("-updated_at").first()
+                if hasattr(reference, "related_products")
+                else None
+            )
+
+        if not product:
+            return
 
         ingest_offer(
-            product_id=item.reference_id,
+            product_id=product.id,
             source="coworker",
             source_ref=str(item.id),
             base_price=base_price,

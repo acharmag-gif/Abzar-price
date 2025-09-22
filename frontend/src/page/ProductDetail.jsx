@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from "react";
+// src/pages/ProductDetail.jsx
+import React, { useState, useEffect, useRef } from "react";
 import { useParams } from "react-router-dom";
 import axios from "../utils/axiosInstance";
-import moment from "jalali-moment";
 import { formatPrice } from "../utils/formatPrice";
 import InfoRow from "../components/microComponnet/InfoRow";
 import PriceTrendChart from "../components/microComponnet/PriceTrendChart";
@@ -13,7 +13,8 @@ function ProductDetail() {
   const { id } = useParams();
   const [torobUrl, setTorobUrl] = useState("");
   const [loadingSubmit, setLoadingSubmit] = useState(false);
-  const [offers, setOffers] = useState([]); // 🎯 اینجا استیت برای پیشنهادها
+  const [offers, setOffers] = useState([]); // پیشنهادها
+  const socketRef = useRef(null); // برای مدیریت کانکشن
 
   // دریافت محصول اولیه
   const fetchProduct = async () => {
@@ -51,12 +52,13 @@ function ProductDetail() {
     }
   }, [product]);
 
-  // وب‌سوکت برای اسکرپ
+  // اسکرپ → وب‌سوکت
   const handleSubmitScrape = () => {
     if (!torobUrl || !id) return;
     setLoadingSubmit(true);
 
-    const socket = new WebSocket(`ws://localhost:8000/ws/scrapetorob/`);
+    const socket = new WebSocket("ws://localhost:8000/ws/torob/");
+    socketRef.current = socket;
 
     socket.onopen = () => {
       socket.send(
@@ -72,18 +74,52 @@ function ProductDetail() {
       const data = JSON.parse(event.data);
       console.log("WS data:", data);
 
-      if (data.ok && data.offers) {
-        setOffers((prev) => [...prev, ...data.offers]); // 🎯 مستقیم به استیت اضافه می‌کنیم
+      if (data.ok && data.offer) {
+        // مپ به فرمت استاندارد
+        const mapped = {
+          id: data.offer.id,
+          price: data.offer.price,
+          created_at: data.offer.created_at,
+          source: data.offer.source,
+          shop_name: data.offer.shop_name || data.offer.shop,
+          product_name: product?.name || "",
+          url: data.offer.url,
+        };
+
+        // 🔄 یکی‌یکی اضافه کن
+        setOffers((prev) => [...prev, mapped]);
       }
-      setLoadingSubmit(false);
-      socket.close();
+
+      if (data.done) {
+        console.log("✅ Scraping finished");
+        socket.close(); // 👈 بعد از اتمام، کانکشن بسته بشه
+      }
+
+      if (data.error) {
+        console.error("WebSocket Error:", data.error);
+        socket.close();
+      }
     };
 
     socket.onerror = () => {
       alert("خطا در اتصال وب‌سوکت");
       setLoadingSubmit(false);
     };
+
+    socket.onclose = () => {
+      console.log("🔌 WebSocket closed");
+      setLoadingSubmit(false);
+    };
   };
+
+  // کانکشن پاک بشه وقتی کاربر صفحه رو ترک کنه
+  useEffect(() => {
+    return () => {
+      if (socketRef.current) {
+        socketRef.current.close();
+      }
+    };
+  }, []);
 
   if (isLoading)
     return (

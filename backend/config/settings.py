@@ -167,24 +167,15 @@ CELERY_TASK_IGNORE_RESULT = False
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 
 CELERY_BEAT_SCHEDULE = {
-    "expire-mirror-pendings-nightly": {
-        "task": "webscrape.tasks.mirror_tasks.expire_old_pendings_task",
-        "schedule": crontab(hour=3, minute=0),
-    },
     "expire-candidates-daily": {
-        "task": "price_review.expire_candidates_daily",
-        "schedule": 60 * 60 * 24,  # روزی یکبار
-    },
-    "cleanup-rejected-candidates": {
-        "task": "price_review.cleanup_rejected_candidates",
-        "schedule": 60 * 60 * 24,
+        "task": "webscrape.tasks.candidate_tasks.expire_old_candidates_task",
+        "schedule": crontab(hour=3, minute=0),
     },
     "purge-price-review-logs-daily": {
         "task": "webscrape.tasks.cleanup_tasks.purge_price_review_logs",
-        "schedule": 24 * 60 * 60,
+        "schedule": crontab(hour=4, minute=0),
     },
 }
-
 # ====================== Channels (WebSocket / PubSub) ======================
 CHANNEL_LAYERS = {
     "default": {

@@ -480,7 +480,7 @@ class PriceReviewLog(models.Model):
     )
     action = models.CharField(max_length=50)
     source = models.CharField(max_length=50, null=True, blank=True)
-    source_ref = models.CharField(max_length=255, null=True, blank=True)
+    source_ref = models.TextField(null=True, blank=True)  # لینک‌های بلند Torob
     final_price = models.DecimalField(
         max_digits=12, decimal_places=0, null=True, blank=True
     )

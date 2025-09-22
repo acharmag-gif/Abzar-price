@@ -1,3 +1,4 @@
+# webscrape/services/woo_service.py
 # -*- coding: utf-8 -*-
 """
 WooCommerce sync + local product persistence
@@ -31,9 +32,6 @@ logger = logging.getLogger(__name__)
 def _woo_request(
     site: Site, method: str, endpoint: str, payload: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
-    """
-    ارسال درخواست مستقیم به WooCommerce برای یک سایت مشخص.
-    """
     base = (
         site.get_api_base_url()
         if hasattr(site, "get_api_base_url")
@@ -73,19 +71,15 @@ def _woo_request(
 
 
 def update_woo_product(site: Site, woo_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
-    """PUT یک محصول خاص در ووکامرس"""
     return _woo_request(site, "PUT", f"products/{woo_id}", payload=data)
 
 
 def sync_product_to_woo(product_id: int, price: Optional[int] = None) -> Dict[str, Any]:
-    """
-    همگام‌سازی قیمت محصول با ووکامرس (سازگاری با کدهای قدیمی).
-    """
     product = Product.objects.filter(id=product_id).select_related("site").first()
     if not product or not product.woo_id or not product.site:
         return {"ok": False, "error": "محصول یا woo_id یا site نامعتبر است"}
 
-    payload = {"regular_price": str(price) if price is not None else ""}  # null → ""
+    payload = {"regular_price": str(price) if price is not None else ""}
     return update_woo_product(product.site, product.woo_id, payload)
 
 
@@ -132,7 +126,6 @@ def get_or_create_tag(tag_data, site) -> Tag:
 
 
 def product_has_changes(product: Product, data: dict) -> bool:
-    """مقایسه دیتای جدید ووکامرس با رکورد موجود"""
     if product.name != data.get("name"):
         return True
     if product.permalink != data.get("permalink"):
@@ -151,7 +144,6 @@ def product_has_changes(product: Product, data: dict) -> bool:
         return True
 
     from decimal import Decimal as _D
-
     if product.discount_percent != _D(str(data.get("discount_percent") or "0")):
         return True
 
@@ -173,7 +165,6 @@ def product_has_changes(product: Product, data: dict) -> bool:
 # Product Persistence
 # ======================================================================
 def _save_or_update_product(product_data: dict, site: Site) -> Optional[Product]:
-    """ایجاد یا آپدیت محصول در دیتابیس"""
     from decimal import Decimal as _D
 
     if product_data.get("status") != "publish":
@@ -226,7 +217,6 @@ def _save_or_update_product(product_data: dict, site: Site) -> Optional[Product]
             status=product_data.get("status"),
         )
 
-    # روابط
     if "categories" in product_data:
         categories = [
             get_or_create_category(cat, site) for cat in product_data["categories"]
@@ -264,31 +254,30 @@ def _save_price_history(product: Product, price_str: str) -> None:
 # ======================================================================
 # High-level API
 # ======================================================================
-def process_product_data(product_data: dict, offers_data=None) -> Optional[Product]:
+def process_product_data(product_data: dict, offers_data=None, site: Optional[Site] = None) -> Optional[Product]:
     """
     ذخیره کامل محصول + تاریخچه قیمت + Reference + ایجاد Candidate
     """
-    # اگر خود دیتا site_id داشت، همونو بردار؛ وگرنه سایت مرجع
-    site = None
-    site_id = product_data.get("site_id")
-    if site_id:
-        site = Site.objects.filter(id=site_id, is_active=True).first()
+    if site:
+        site_to_use = site
     else:
-        site = Site.objects.filter(is_reference=True, is_active=True).first()
+        site_id = product_data.get("site_id")
+        if site_id:
+            site_to_use = Site.objects.filter(id=site_id, is_active=True).first()
+        else:
+            site_to_use = Site.objects.filter(is_reference=True, is_active=True).first()
 
-    if site is None:
+    if site_to_use is None:
         raise RuntimeError("هیچ سایت معتبری پیدا نشد (site_id یا reference site)!")
 
     with transaction.atomic():
-        product = _save_or_update_product(product_data, site)
+        product = _save_or_update_product(product_data, site_to_use)
         if not product:
             return None
 
-        # ذخیره تاریخچه قیمت
         if product_data.get("price"):
             _save_price_history(product, product_data["price"])
 
-        # اتصال به ReferenceProduct بر اساس sku
         if product.sku:
             try:
                 reference = ReferenceProduct.objects.get(sku=product.sku)
@@ -298,15 +287,12 @@ def process_product_data(product_data: dict, offers_data=None) -> Optional[Produ
             except ReferenceProduct.DoesNotExist:
                 pass
 
-        # ساخت پیشنهادها (candidates) از offers_data (selector)
         if offers_data:
             from .candidate_service import ingest_offer
-
             for offer in offers_data:
                 shop_name, price = offer.get("shop_name"), offer.get("price")
                 if not shop_name or price is None:
                     continue
-                # parse_price → Decimal؛ برای ذخیره، int می‌خواهیم
                 price_int = int(parse_price(price))
                 if price_int <= 0:
                     continue
@@ -318,7 +304,7 @@ def process_product_data(product_data: dict, offers_data=None) -> Optional[Produ
                     base_price=price_int,
                     final_price=price_int,
                     metadata={"shop": shop_name, "has_selector": True},
-                    auto_enter_pending=False,  # اینجا عموماً هنگام ایندکس کردن Pending نمی‌کنیم
+                    auto_enter_pending=False,
                     actor_user_id=None,
                 )
 

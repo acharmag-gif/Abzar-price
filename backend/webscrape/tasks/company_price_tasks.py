@@ -70,7 +70,11 @@ def apply_company_price_to_product(company_price_id: int) -> dict:
     }
 
     with transaction.atomic():
-        res = update_and_sync_product(data)
+        res = update_and_sync_product(
+            product_id=product.id,
+            data=data,
+            actor_user_id=None,
+        )
 
         # ایندکس محلی (FTS)
         search_text = _build_search_text(product)

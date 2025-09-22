@@ -60,34 +60,57 @@ def _decorate(c: PriceReviewCandidate) -> PriceReviewCandidate:
     return c
 
 
-def _order_indices(rows: List[PriceReviewCandidate]) -> List[int]:
-    def price(i: int) -> int:
-        return int(rows[i].final_price or 0)
+# ---------------- Helpers ----------------
+def _filter_and_order(rows: List[PriceReviewCandidate]) -> List[PriceReviewCandidate]:
+    """
+    ترتیب‌دهی نهایی کاندیدها:
+    - coworker → همه
+    - selector → همه
+    - torob → min + max + 2 random
+    - بقیه torob → حذف (نیان)
+    - سایر منابع → همه (به جز صفر)
+    """
+    def price(r: PriceReviewCandidate) -> int:
+        try:
+            return int(r.final_price or 0)
+        except Exception:
+            return 0
 
-    # coworker اولویت
-    idx = [i for i, r in enumerate(rows) if _is_coworker(r)]
-    if idx:
-        return sorted(idx, key=price)
+    coworkers = [r for r in rows if _is_coworker(r) and price(r) > 0]
+    selectors = [r for r in rows if _is_selector(r) and price(r) > 0]
+    torobs = [r for r in rows if _is_torob(r) and price(r) > 0]
+    others = [
+        r for r in rows
+        if r not in coworkers and r not in selectors and r not in torobs and price(r) > 0
+    ]
 
-    # selector بعدی
-    idx = [i for i, r in enumerate(rows) if _is_selector(r)]
-    if idx:
-        return sorted(idx, key=price)
+    ordered: List[PriceReviewCandidate] = []
 
-    # torob → min/max + random
-    idx = [i for i, r in enumerate(rows) if _is_torob(r) and price(i) > 0]
-    if idx:
-        idx.sort(key=price)
-        chosen = [idx[0], idx[-1]]
-        pool = idx[1:-1]
-        random.shuffle(pool)
-        chosen.extend(pool[:2])
-        return list(dict.fromkeys(chosen))
+    # --- coworker: همه کامل ---
+    ordered.extend(sorted(coworkers, key=price))
 
-    # fallback → 5 ارزون‌ترین غیر صفر
-    nz = [i for i in range(len(rows)) if price(i) > 0]
-    return sorted(nz, key=price)[:5]
+    # --- selector: همه کامل ---
+    ordered.extend(sorted(selectors, key=price))
 
+    # --- torob: فقط min + max + 2 random ---
+    if torobs:
+        torobs_sorted = sorted(torobs, key=price)
+
+        picked: List[PriceReviewCandidate] = []
+        picked.append(torobs_sorted[0])  # min
+        if len(torobs_sorted) > 1:
+            picked.append(torobs_sorted[-1])  # max
+
+        middle = torobs_sorted[1:-1]
+        if middle:
+            picked.extend(random.sample(middle, min(2, len(middle))))
+
+        ordered.extend(picked)  # فقط همین‌ها
+
+    # --- سایر منابع: همه ---
+    ordered.extend(sorted(others, key=price))
+
+    return ordered
 
 # ---------------- Commands ----------------
 class ApproveCandidateAPIView(APIView):
@@ -134,7 +157,7 @@ class ValidateCandidateAPIView(APIView):
 class PriceReviewProductsListAPIView(APIView):
     """
     GET /price-review/products/?page=1&limit=20&q=&status=pending
-    خروجی: لیست محصولات به همراه کاندیدهای منتخب
+    خروجی: لیست محصولات + کاندیدها
     """
 
     permission_classes = [permissions.IsAuthenticated]
@@ -178,7 +201,7 @@ class PriceReviewProductsListAPIView(APIView):
 
         total = qs.count()
         start = (page - 1) * limit
-        items = list(qs.order_by("-updated_at")[start : start + limit])
+        items = list(qs.order_by("-updated_at")[start:start + limit])
 
         results = []
         for p in items:
@@ -186,10 +209,10 @@ class PriceReviewProductsListAPIView(APIView):
             if not rows:
                 continue
 
-            idx = _order_indices(rows)
-            selected = [rows[i] for i in idx] if idx else rows
+            final_rows = _filter_and_order(rows)
+
             cand_serialized = CandidateSerializer(
-                [_decorate(r) for r in selected], many=True
+                [_decorate(r) for r in final_rows], many=True
             ).data
             approved = next(
                 (c for c in cand_serialized if c.get("status") == "approved"), None

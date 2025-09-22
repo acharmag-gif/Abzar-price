@@ -11,12 +11,18 @@ class WooCommerceSyncAPIView(APIView):
     def get(self, request):
         site_id = request.query_params.get("site_id")
         if not site_id:
-            return Response({"error": "پارامتر site_id الزامی است."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"error": "پارامتر site_id الزامی است."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
             site = Site.objects.get(id=site_id)
         except Site.DoesNotExist:
-            return Response({"error": "سایت با این شناسه یافت نشد."}, status=status.HTTP_404_NOT_FOUND)
+            return Response(
+                {"error": "سایت با این شناسه یافت نشد."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
         total_saved = 0
         errors = []
@@ -26,12 +32,10 @@ class WooCommerceSyncAPIView(APIView):
             "consumer_key": site.consumer_key,
             "consumer_secret": site.consumer_secret,
             "per_page": 100,
-            "page": 1
+            "page": 1,
         }
 
-        headers = {
-            "User-Agent": "Mozilla/5.0"
-        }
+        headers = {"User-Agent": "Mozilla/5.0"}
 
         all_products = []
 
@@ -40,7 +44,9 @@ class WooCommerceSyncAPIView(APIView):
             while True:
                 response = requests.get(url, params=params, headers=headers, timeout=30)
                 if response.status_code != 200:
-                    errors.append(f"خطا در دریافت محصولات از سایت {site.name}: {response.status_code}")
+                    errors.append(
+                        f"خطا در دریافت محصولات از سایت {site.name}: {response.status_code}"
+                    )
                     break
 
                 products = response.json()
@@ -68,7 +74,9 @@ class WooCommerceSyncAPIView(APIView):
                 skus = [p.sku for p in saved_products if p.sku]
 
                 # پاک‌سازی ReferenceProductهایی که دیگر وجود ندارند
-                ReferenceProduct.objects.filter(main_product__site=site).exclude(sku__in=skus).delete()
+                ReferenceProduct.objects.filter(main_product__site=site).exclude(
+                    sku__in=skus
+                ).delete()
 
                 seen_skus = set()
                 for product in saved_products:
@@ -80,8 +88,8 @@ class WooCommerceSyncAPIView(APIView):
                         sku=product.sku,
                         defaults={
                             "name": product.name,
-                            "main_product": product
-                        }
+                            "main_product": product,
+                        },
                     )
 
         except Exception as e:

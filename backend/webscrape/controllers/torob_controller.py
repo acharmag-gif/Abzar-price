@@ -43,13 +43,14 @@ async def torob_scrape_view(request):
 
     try:
         # 🚀 اجرای مستقیم Playwright
-        result = await scrape_with_playwright(product, url)
+        result = await scrape_with_playwright(product.id, url)
 
         offers = result.get("offers", [])
         candidate_ids = result.get("candidate_ids", [])
 
         if offers:
-            await sync_to_async(ingest_from_torob)(product.id, offers)
+            user_id = getattr(request.user, "id", None) if hasattr(request, "user") else None
+            await sync_to_async(ingest_from_torob)(product, offers, url, user_id)
 
         return JsonResponse(
             {

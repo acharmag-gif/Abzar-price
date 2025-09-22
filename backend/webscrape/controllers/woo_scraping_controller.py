@@ -29,13 +29,15 @@ class ProductScrapeAPIView(APIView):
             scraped_data = ScrapeService.scrape_product_info(url)
             final_price = parse_price(scraped_data.get("sale_price")) or parse_price(scraped_data.get("regular_price"))
 
-            ingest_offer(
-                product=product,
-                source="selector",
-                source_ref=url,
-                base_price=final_price,
-                metadata=scraped_data,
-            )
+            if final_price and final_price > 0:
+                ingest_offer(
+                    product_id=product.id,
+                    source="selector",
+                    source_ref=url,
+                    base_price=final_price,
+                    final_price=final_price,
+                    metadata=scraped_data,
+                )
 
             return Response(scraped_data, status=status.HTTP_200_OK)
 
